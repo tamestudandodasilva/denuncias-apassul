@@ -32,7 +32,7 @@ rm -f "$PASTA/resources/default_app.asar"
 
 APP="dist/app-temp"
 mkdir -p "$APP"
-cp main.js preload.js importador.js armazenamento.js exportador.js package.json package-lock.json "$APP/"
+cp main.js preload.js importador.js armazenamento.js exportador.js atualizador.js package.json package-lock.json "$APP/"
 cp -r app "$APP/app"
 (cd "$APP" && npm ci --omit=dev --no-audit --no-fund --loglevel=error && rm -f package-lock.json)
 # Um único arquivo app.asar abre mais rápido no Windows do que milhares de arquivos soltos
@@ -44,4 +44,6 @@ cp "LEIA-ME.txt" "$PASTA/LEIA-ME.txt"
 
 # Python grava os nomes com acento marcados como UTF-8 (o "zip" do Linux não marca)
 python3 scripts/zipar.py "$PASTA" "dist/Protocolo-Denuncias-Windows-v${VERSAO_APP}.zip"
+# Soma SHA-256 publicada junto: o programa confere o download antes de instalar
+(cd dist && sha256sum "Protocolo-Denuncias-Windows-v${VERSAO_APP}.zip" > "Protocolo-Denuncias-Windows-v${VERSAO_APP}.zip.sha256")
 echo "Pronto: dist/Protocolo-Denuncias-Windows-v${VERSAO_APP}.zip"

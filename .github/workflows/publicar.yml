@@ -1,0 +1,62 @@
+# Publica uma versão nova do programa quando uma etiqueta "v1.2.3" é enviada.
+# Monta o zip para Windows e publica no repositório PÚBLICO de versões
+# (só o programa; nenhum dado de denúncia passa por aqui).
+name: Publicar versão
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      REPO_VERSOES: tamestudandodasilva/protocolo-denuncias-versoes
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Conferir versão
+        run: |
+          VERSAO=$(node -p "require('./package.json').version")
+          echo "VERSAO=$VERSAO" >> "$GITHUB_ENV"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$VERSAO" ]; then
+            echo "A etiqueta ${GITHUB_REF_NAME} não bate com a versão do package.json ($VERSAO)." >&2
+            exit 1
+          fi
+
+      - name: Instalar dependências
+        run: npm ci --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+      - name: Montar o zip para Windows
+        run: npm run montar:windows
+
+      - name: Notas da versão (do LEIA-ME)
+        run: node scripts/notas-da-versao.js > dist/notas.md
+
+      - name: Publicar no repositório de versões
+        env:
+          GH_TOKEN: ${{ secrets.TOKEN_PUBLICAR_VERSOES }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Falta o segredo TOKEN_PUBLICAR_VERSOES (veja o README)." >&2
+            exit 1
+          fi
+          ZIP="dist/Protocolo-Denuncias-Windows-v${VERSAO}.zip"
+          if gh release view "v${VERSAO}" -R "$REPO_VERSOES" >/dev/null 2>&1; then
+            gh release upload "v${VERSAO}" "$ZIP" "$ZIP.sha256" -R "$REPO_VERSOES" --clobber
+          else
+            gh release create "v${VERSAO}" "$ZIP" "$ZIP.sha256" -R "$REPO_VERSOES" \
+              --title "Protocolo Denúncias ${VERSAO}" --notes-file dist/notas.md --latest
+          fi

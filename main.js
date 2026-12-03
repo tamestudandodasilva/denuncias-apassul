@@ -1,12 +1,13 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { Armazenamento, normalizarLogin } = require('./armazenamento.js');
 const { importarPlanilha } = require('./importador.js');
 const { exportarExcel } = require('./exportador.js');
+const Atualizador = require('./atualizador.js');
 const Modelo = require('./app/modelo.js');
 
 app.commandLine.appendSwitch('lang', 'pt-BR');
@@ -506,6 +507,38 @@ ipcMain.handle('restaurarBackup', resposta((arquivo, credenciais) => {
 }));
 
 ipcMain.handle('abrirPasta', resposta(() => shell.openPath(PASTA_DADOS)));
+
+// ---------- atualização automática do programa ----------
+const podeAutoAtualizar = () => process.platform === 'win32' && app.isPackaged;
+
+ipcMain.handle('verificarAtualizacao', resposta(async () => {
+  const info = await Atualizador.verificar(app.getVersion(), net.fetch.bind(net));
+  return { ...info, atual: app.getVersion(), automatica: podeAutoAtualizar(), pagina: `https://github.com/${Atualizador.REPO_VERSOES}/releases/latest` };
+}));
+
+let atualizando = false;
+ipcMain.handle('atualizarAgora', resposta(async () => {
+  exigirAberto();
+  if (!podeAutoAtualizar()) throw new Error('A atualização automática só funciona no programa instalado no Windows.');
+  if (atualizando) throw new Error('A atualização já está em andamento.');
+  const pasta = Atualizador.pastaDoPrograma();
+  if (!Atualizador.podeGravar(pasta)) throw new Error(`Sem permissão para gravar em “${pasta}”. Mova a pasta do programa para um lugar como C:\\Protocolo Denúncias e tente de novo.`);
+  atualizando = true;
+  try {
+    const info = await Atualizador.verificar(app.getVersion(), net.fetch.bind(net));
+    if (!info.nova) throw new Error('Você já está na versão mais nova.');
+    const preparado = await Atualizador.preparar(info, (recebido, total) => {
+      if (janela && !janela.isDestroyed()) janela.webContents.send('progressoAtualizacao', { recebido, total });
+    }, net.fetch.bind(net));
+    banco.fechar();
+    sessao = null;
+    Atualizador.instalarAoFechar(preparado);
+    setTimeout(() => app.quit(), 400);
+    return { versao: info.versao };
+  } finally {
+    atualizando = false;
+  }
+}));
 
 ipcMain.handle('abrirLink', resposta((url) => {
   if (!/^https?:\/\//i.test(url)) throw new Error('Link inválido.');

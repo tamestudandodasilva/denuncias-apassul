@@ -16,6 +16,18 @@ Montar a versão portátil para Windows (gera `dist/Protocolo-Denuncias-Windows-
 npm run montar:windows
 ```
 
+## Publicar uma versão nova
+
+1. Suba a versão em `package.json` e escreva o bloco `NOVIDADES DA VERSÃO x.y` no `LEIA-ME.txt`.
+2. Envie uma etiqueta igual à versão: `git tag v1.2.1 && git push origin v1.2.1`.
+3. A automação `.github/workflows/publicar.yml` monta o zip para Windows e publica em
+   [protocolo-denuncias-versoes](https://github.com/tamestudandodasilva/protocolo-denuncias-versoes)
+   (repositório **público só com os instaladores**). Os programas instalados encontram a versão
+   nova sozinhos e oferecem atualizar.
+
+Configuração (uma vez): segredo `TOKEN_PUBLICAR_VERSOES` neste repositório, com um *fine-grained
+token* que tenha **Contents: Read and write** apenas no repositório de versões.
+
 ## Estrutura
 
 | Arquivo | O que faz |
@@ -24,6 +36,7 @@ npm run montar:windows
 | `preload.js` | Ponte segura entre a tela e o processo principal |
 | `armazenamento.js` | Banco local criptografado (AES-256-GCM): chave dos dados embrulhada pela senha de cada usuário (scrypt) e pelo código de recuperação; backups |
 | `importador.js` | Lê a planilha antiga (com senha) e converte a cor do protocolo em situação |
+| `atualizador.js` | Atualização automática do programa (consulta o repositório público de versões, confere SHA-256, troca os arquivos) |
 | `exportador.js` | Gera planilha Excel com as denúncias |
 | `app/modelo.js` | Situações, listas, protocolo automático, leitura de coordenadas, checklist |
 | `app/padronizar.js` | Leitura de municípios pela lista do IBGE e agrupamento de nomes parecidos |

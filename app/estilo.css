@@ -421,3 +421,14 @@ select.entrada, .campo select { cursor: pointer; }
 .ligacao .por { white-space: normal; text-align: right; }
 .aviso-toast { animation: surgir .15s ease-out; max-width: min(640px, 90vw); }
 @keyframes surgir { from { opacity: 0; transform: translate(-50%, 6px); } }
+
+/* ---------- atualização do programa ---------- */
+.lateral .rodape .aviso-atualizacao {
+  display: flex; align-items: center; gap: 10px; justify-content: flex-start; text-align: left;
+  background: #f5b74a; color: #2b1d00; border-radius: 10px; padding: 9px 10px; animation: surgir-lado .3s ease-out;
+}
+.lateral .rodape .aviso-atualizacao:hover { background: #f8c56a; }
+.aviso-atualizacao b { display: block; font-size: 13px; }
+.aviso-atualizacao small { display: block; font-size: 11px; opacity: .85; }
+@keyframes surgir-lado { from { opacity: 0; transform: translateY(6px); } }
+.notas-versao { white-space: pre-wrap; background: #f7f9f8; border: 1px solid var(--borda); border-radius: 8px; padding: 10px 12px; max-height: 200px; overflow: auto; font-size: 13px; color: var(--texto); }

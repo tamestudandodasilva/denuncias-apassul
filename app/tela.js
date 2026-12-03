@@ -349,6 +349,7 @@ function mostrarCodigoRecuperacao(codigo, primeiraVez = false) {
 
 async function entrarNoApp(primeiraVez = false) {
   await carregar();
+  setTimeout(() => procurarAtualizacao(false), 1500);
   $('#bloqueio').hidden = true;
   $('#app').hidden = false;
   $('#quem-nome').textContent = usuario.nome;
@@ -377,6 +378,59 @@ async function bloquear() {
   mostrarBloqueio();
 }
 $('#btn-bloquear').addEventListener('click', bloquear);
+
+// =====================================================================
+//  Atualização automática do programa
+// =====================================================================
+let atualizacao = null;
+
+async function procurarAtualizacao(avisarSeNada) {
+  try {
+    atualizacao = await chamar('verificarAtualizacao');
+  } catch (err) {
+    if (avisarSeNada) avisar('Não foi possível procurar atualizações agora (sem internet?).', true);
+    return null;
+  }
+  const b = $('#btn-atualizacao');
+  b.hidden = !atualizacao.nova;
+  if (atualizacao.nova) $('#txt-atualizacao').textContent = `${atualizacao.versao} disponível · clique para atualizar`;
+  else if (avisarSeNada) avisar(`Você já está na versão mais nova (${atualizacao.atual}).`);
+  return atualizacao;
+}
+setInterval(() => { if (!$('#app').hidden) procurarAtualizacao(false); }, 6 * 60 * 60 * 1000);
+
+async function oferecerAtualizacao() {
+  const a = atualizacao;
+  if (!a || !a.nova) return;
+  if (!a.automatica) {
+    const r = await confirmar(`Versão ${a.versao} disponível`, 'A atualização automática só funciona no programa instalado no Windows. Abrir a página para baixar?', 'Abrir página');
+    if (r) chamar('abrirLink', a.pagina);
+    return;
+  }
+  const notas = a.notas ? `<div class="notas-versao">${esc(a.notas)}</div>` : '';
+  const ok = await confirmar(`Atualizar para a versão ${a.versao}?`,
+    `<p style="margin-top:0">Você está na versão ${esc(a.atual)}. O programa baixa a versão nova (${(a.zip.tamanho / 1048576).toFixed(0)} MB), fecha e abre de novo já atualizado. <b>As denúncias não são tocadas</b>: só os arquivos do programa mudam.</p>${notas}
+     ${ficha?.sujo ? '<p style="color:var(--perigo)"><b>Atenção:</b> há alterações não salvas na ficha aberta. Salve antes.</p>' : ''}`,
+    'Atualizar agora');
+  if (!ok) return;
+  if (ficha?.sujo) return avisar('Salve ou cancele a ficha aberta antes de atualizar.', true);
+  const el = document.createElement('div');
+  el.className = 'aguarde';
+  el.innerHTML = '<div class="aguarde-caixa"><span class="girando"></span><span id="progresso-atualizacao">Baixando a versão nova…</span></div>';
+  document.body.appendChild(el);
+  try {
+    await chamar('atualizarAgora');
+    $('#progresso-atualizacao').textContent = 'Instalando… o programa vai abrir de novo em instantes.';
+  } catch (err) {
+    el.remove();
+    avisar(err.message, true);
+  }
+}
+window.api.aoProgressoAtualizacao(({ recebido, total }) => {
+  const el = $('#progresso-atualizacao');
+  if (el) el.textContent = total ? `Baixando a versão nova… ${Math.floor((recebido / total) * 100)}%` : `Baixando… ${(recebido / 1048576).toFixed(0)} MB`;
+});
+$('#btn-atualizacao').addEventListener('click', oferecerAtualizacao);
 
 // Saída automática após 15 minutos sem uso
 let ultimoUso = Date.now();
@@ -1271,6 +1325,10 @@ async function telaConfig(p) {
           <div><button class="btn" id="c-senha" type="submit">Trocar minha senha</button></div>
         </form>
       </div></section>
+      <section class="cartao c12"><h3>Programa</h3><div class="corpo linha-botoes">
+        <p class="explica" style="margin:0;flex:1">Versão instalada: <b>${esc(est.versao)}</b>. O programa procura versões novas sozinho ao entrar; quando houver, aparece “Nova versão” no canto inferior esquerdo. Atualizar não mexe nas denúncias.</p>
+        <button class="btn" id="c-atualizacao">Procurar atualização</button>
+      </div></section>
       <section class="cartao c12"><h3>Significado das situações</h3><div class="corpo">
         <table class="legenda-tabela">${M.STATUS.map((s) => `<tr><td>${chip(s.id)}</td><td>${esc(s.desc)}</td><td class="fraco" style="color:var(--texto-3)">${denuncias.filter((d) => d.status === s.id).length} denúncia(s)</td></tr>`).join('')}</table>
       </div></section>
@@ -1280,6 +1338,10 @@ async function telaConfig(p) {
   $('#c-exportar').onclick = (e) => ocupado(e.currentTarget, () => exportar(null));
   $('#c-backup').onclick = (e) => ocupado(e.currentTarget, async () => { try { await chamar('fazerBackup'); avisar('Cópia de segurança criada.'); } catch (err) { avisar(err.message, true); } });
   $('#c-pasta').onclick = () => chamar('abrirPasta');
+  $('#c-atualizacao').onclick = (e) => ocupado(e.currentTarget, async () => {
+    const a = await procurarAtualizacao(true);
+    if (a && a.nova) oferecerAtualizacao();
+  });
   if ($('#c-restaurar')) $('#c-restaurar').onclick = (e) => ocupado(e.currentTarget, restaurarCopia);
   $('#form-minha-senha').addEventListener('submit', (e) => {
     e.preventDefault();

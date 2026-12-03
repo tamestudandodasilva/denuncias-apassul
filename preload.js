@@ -34,4 +34,8 @@ contextBridge.exposeInMainWorld('api', {
   restaurarBackup: chamar('restaurarBackup'),
   abrirPasta: chamar('abrirPasta'),
   abrirLink: chamar('abrirLink'),
+  // atualização do programa
+  verificarAtualizacao: chamar('verificarAtualizacao'),
+  atualizarAgora: chamar('atualizarAgora'),
+  aoProgressoAtualizacao: (fn) => ipcRenderer.on('progressoAtualizacao', (_e, p) => fn(p)),
 });

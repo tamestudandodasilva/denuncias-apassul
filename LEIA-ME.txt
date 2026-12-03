@@ -3,6 +3,10 @@ PROTOCOLO DENÚNCIAS — Controle de protocolos de denúncias (APASSUL)
 
 NOVIDADES DA VERSÃO 1.2
 - Novo nome: o programa agora se chama "Protocolo Denúncias".
+- ATUALIZAÇÃO AUTOMÁTICA: a partir desta versão não é mais preciso baixar
+  e descompactar. Quando sair uma versão nova, aparece "Nova versão" no
+  canto inferior esquerdo; um clique baixa, instala e reabre o programa.
+  Só os arquivos do programa mudam; as denúncias não são tocadas.
 - Usuário e senha para cada pessoa:
   * ADMINISTRADOR: cadastra as pessoas, redefine senhas e é o único que
     exclui denúncias, importa a planilha e restaura cópias de segurança.
@@ -24,7 +28,12 @@ NOVIDADES DA VERSÃO 1.2
 - "Dados e backup" > "Restaurar uma cópia…" (administrador).
 - Botões mostram quando estão trabalhando e não aceitam clique duplo.
 
-COMO ATUALIZAR DA VERSÃO 1.0 OU 1.1
+COMO ATUALIZAR
+A partir da 1.2: automático (botão "Nova versão", ou "Dados e backup" >
+"Procurar atualização"). Para isso a pasta do programa precisa permitir
+gravação: use C:\Protocolo Denúncias (não use "Arquivos de Programas").
+
+DA VERSÃO 1.0 OU 1.1 PARA A 1.2 (só desta vez, manual)
 1. Feche o programa.
 2. Apague a pasta antiga do PROGRAMA (ex.: C:\Denuncias APASSUL) e o atalho
    antigo da área de trabalho.
