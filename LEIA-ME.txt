@@ -1,43 +1,12 @@
 PROTOCOLO DENÚNCIAS — Controle de protocolos de denúncias (APASSUL)
 ===================================================================
 
-NOVIDADES DA VERSÃO 1.2.1
-- Órgãos fiscalizadores em blocos, como os parceiros: um bloco para cada
-  órgão (MAPA, SEAPI, DRACO, DICRAB, CIDASC), cada um com seu protocolo,
-  datas de envio, situação, data de retorno, resumo, retorno, volume e
-  observação. Use "Adicionar outro órgão" para incluir mais um.
-- Os dados antigos foram distribuídos sozinhos: o protocolo do MAPA foi
-  para o bloco do MAPA; datas anotadas como "MAPA: ... DICRAB: ..." foram
-  para o bloco de cada órgão. Observações sem órgão marcado ficaram num
-  bloco "Escolha o órgão…" para você completar.
-- A planilha exportada traz as colunas dos órgãos por bloco.
-
-NOVIDADES DA VERSÃO 1.2
-- Novo nome: o programa agora se chama "Protocolo Denúncias".
-- ATUALIZAÇÃO AUTOMÁTICA: a partir desta versão não é mais preciso baixar
-  e descompactar. Quando sair uma versão nova, aparece "Nova versão" no
-  canto inferior esquerdo; um clique baixa, instala e reabre o programa.
-  Só os arquivos do programa mudam; as denúncias não são tocadas.
-- Usuário e senha para cada pessoa:
-  * ADMINISTRADOR: cadastra as pessoas, redefine senhas e é o único que
-    exclui denúncias, importa a planilha e restaura cópias de segurança.
-  * EDITOR: registra, edita e padroniza denúncias.
-  * O histórico de cada denúncia mostra o nome de quem alterou.
-  * Esqueceu a senha? O administrador redefine (a pessoa escolhe uma nova
-    no próximo acesso). Se for o administrador: "Esqueci a senha" na tela
-    de entrada + o CÓDIGO DE RECUPERAÇÃO impresso na configuração.
-- CPF e CNPJ em campos separados. Os CPFs que estavam no campo CNPJ foram
-  movidos sozinhos. O número é formatado e o dígito verificador é conferido.
-- Órgãos fiscalizadores: só MAPA, SEAPI, DRACO, DICRAB e CIDASC. "Semente
-  Segura II/III" foi para o campo novo "Operação". "DECRAB" virou DICRAB. Textos
-  que não eram órgão (ex.: "x") foram para a Observação dos órgãos.
-- Parceiros fiscalizadores: um bloco para cada parceiro (Abrasem, CLB, GDM,
-  Bayer, Biotrigo, Croplife), cada um com protocolo, datas, situação,
-  retorno, resumo e volume. Use "Adicionar parceiro" para incluir outro.
-- Sugestões ao digitar com o visual do programa, sem diferenciar acentos
-  (ex.: "ijui" acha Ijuí). Setas + Enter escolhem.
-- "Dados e backup" > "Restaurar uma cópia…" (administrador).
-- Botões mostram quando estão trabalhando e não aceitam clique duplo.
+USUÁRIOS E SENHAS
+- ADMINISTRADOR: cadastra as pessoas, redefine senhas e é o único que
+  exclui denúncias, importa a planilha e restaura cópias de segurança.
+- EDITOR: registra, edita e padroniza denúncias.
+- Esqueceu a senha? O administrador redefine. Se for o administrador:
+  "Esqueci a senha" na tela de entrada + o CÓDIGO DE RECUPERAÇÃO impresso.
 
 COMO ATUALIZAR
 A partir da 1.2: automático (botão "Nova versão", ou "Dados e backup" >

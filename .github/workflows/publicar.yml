@@ -55,10 +55,6 @@ jobs:
         if: env.JA_PUBLICADA != '1'
         run: npm run montar:windows
 
-      - name: Notas da versão (do LEIA-ME)
-        if: env.JA_PUBLICADA != '1'
-        run: node scripts/notas-da-versao.js > dist/notas.md
-
       - name: Publicar no repositório de versões
         if: env.JA_PUBLICADA != '1'
         env:
@@ -73,5 +69,5 @@ jobs:
             gh release upload "v${VERSAO}" "$ZIP" "$ZIP.sha256" -R "$REPO_VERSOES" --clobber
           else
             gh release create "v${VERSAO}" "$ZIP" "$ZIP.sha256" -R "$REPO_VERSOES" \
-              --title "Protocolo Denúncias ${VERSAO}" --notes-file dist/notas.md --latest
+              --title "Protocolo Denúncias ${VERSAO}" --notes "Protocolo Denúncias ${VERSAO}" --latest
           fi

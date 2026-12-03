@@ -18,7 +18,7 @@ npm run montar:windows
 
 ## Publicar uma versão nova
 
-1. Suba a versão em `package.json` e escreva o bloco `NOVIDADES DA VERSÃO x.y` no `LEIA-ME.txt`.
+1. Suba a versão em `package.json`. Não escreva descrição das mudanças em lugar nenhum (nem no LEIA-ME, nem na publicação, nem nos commits): a publicação sai só com o nome e o número da versão.
 2. Junte no `main`. Se a versão do `package.json` ainda não foi publicada, a publicação roda sozinha
    (enviar a etiqueta `v1.2.1` também dispara).
 3. A automação `.github/workflows/publicar.yml` monta o zip para Windows e publica em
