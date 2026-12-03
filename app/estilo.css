@@ -268,3 +268,44 @@ table.tabela { width: 100%; border-collapse: separate; border-spacing: 0; }
   .ficha { grid-template-columns: 1fr; }
   .lateral-ficha { position: static; }
 }
+
+/* ---------- v1.1: município pela lista oficial e tela Padronizar ---------- */
+.nav .contador.alerta { background: #b54708; color: #fff; }
+.mun-caixa {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 38px; padding: 4px 6px;
+  border: 1px solid var(--borda-forte); border-radius: 8px; background: #fff; cursor: text;
+}
+.mun-caixa:focus-within { outline: 2px solid rgba(31, 107, 79, .35); border-color: var(--marca); }
+.mun-caixa input { border: 0 !important; outline: 0 !important; flex: 1; min-width: 160px; min-height: 28px !important; padding: 2px 4px !important; }
+.mun-caixa.pequena input { min-width: 90px; }
+.chip-mun {
+  display: inline-flex; align-items: center; gap: 4px; background: var(--marca-clara); color: var(--marca-escura);
+  border: 1px solid #bcdccd; border-radius: 99px; padding: 2px 4px 2px 10px; font-weight: 600; font-size: 13px;
+}
+.chip-mun button { border: 0; background: none; cursor: pointer; color: inherit; font-size: 15px; line-height: 1; padding: 0 4px; border-radius: 99px; }
+.chip-mun button:hover { background: rgba(0, 0, 0, .08); }
+.abas { display: flex; gap: 4px; border-bottom: 1px solid var(--borda); margin-bottom: 16px; }
+.aba {
+  border: 0; background: none; padding: 10px 16px; cursor: pointer; font-weight: 600; color: var(--texto-2);
+  border-bottom: 3px solid transparent; margin-bottom: -1px; display: flex; gap: 8px; align-items: center;
+}
+.aba:hover { color: var(--texto); }
+.aba.ativa { color: var(--marca-escura); border-bottom-color: var(--marca); }
+.contador-aba { background: var(--alerta-fundo); color: var(--alerta); border-radius: 99px; padding: 0 8px; font-size: 12px; }
+.contador-aba.zero { background: #eef1f0; color: var(--texto-3); }
+.bloco { margin-bottom: 16px; }
+.explica { color: var(--texto-2); line-height: 1.5; margin: 0 0 12px; }
+.tabela-pz td { vertical-align: middle; }
+.tabela-pz tbody tr { cursor: default; }
+.tabela-pz tbody tr:hover td { background: transparent; }
+.tabela-pz .original { font-weight: 600; max-width: 320px; word-break: break-word; }
+.tabela-pz .entrada.loc { min-width: 140px; }
+.acoes-linha { white-space: nowrap; text-align: right; }
+.acoes-linha .btn + .btn { margin-left: 6px; }
+.grupos-pz { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; }
+.grupo-topo { padding: 12px 18px 0; }
+.variante { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #f0f3f2; }
+.variante .valor { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.variante .outra { flex: 1; min-height: 32px; padding: 5px 8px; }
+.variante input[type=checkbox], .variante input[type=radio] { width: 16px; height: 16px; accent-color: var(--marca); }
+.acoes-grupo { display: flex; gap: 8px; margin-top: 12px; }

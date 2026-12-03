@@ -1,7 +1,7 @@
 {
   "name": "denuncias-apassul",
   "productName": "Denúncias APASSUL",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Controle de protocolos de denúncias (substitui a planilha 00_Protocolo_Denúncias.xlsx)",
   "main": "main.js",

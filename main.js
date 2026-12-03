@@ -156,6 +156,49 @@ ipcMain.handle('excluir', resposta((id) => {
   return true;
 }));
 
+// ---------- Padronização ----------
+const CAMPOS_PADRONIZAVEIS = ['denunciado.municipios', 'denunciado.municipio', 'denunciado.localidade',
+  'denunciado.nome', 'denunciado.empresa', 'denunciado.cnpj', 'denunciado.contato'];
+
+// lote: [{ id, campos: { 'denunciado.nome': 'Novo', ... }, texto }]
+ipcMain.handle('aplicarLote', resposta((lote) => {
+  exigirAberto();
+  if (!Array.isArray(lote) || !lote.length) return [];
+  const lista = banco.banco.denuncias;
+  banco.backup('antes-padronizar');
+  const agora = new Date().toISOString();
+  const alteradas = [];
+  for (const item of lote) {
+    const d = lista.find((x) => x.id === item.id);
+    if (!d) continue;
+    for (const [caminho, valor] of Object.entries(item.campos || {})) {
+      if (!CAMPOS_PADRONIZAVEIS.includes(caminho)) throw new Error('Campo não permitido: ' + caminho);
+      const [grupo, campo] = caminho.split('.');
+      d[grupo][campo] = valor;
+    }
+    d.atualizadoEm = agora;
+    d.historico = d.historico || [];
+    d.historico.push({ quando: agora, usuario: 'Padronização', texto: item.texto || 'Dados padronizados' });
+    alteradas.push(d);
+  }
+  banco.gravar();
+  return alteradas;
+}));
+
+ipcMain.handle('lerPadronizacao', resposta(() => {
+  exigirAberto();
+  return banco.banco.padronizacao || { ignorados: [] };
+}));
+
+ipcMain.handle('ignorarPadronizacao', resposta((chave, ignorar = true) => {
+  exigirAberto();
+  const p = banco.banco.padronizacao = banco.banco.padronizacao || { ignorados: [] };
+  p.ignorados = p.ignorados.filter((c) => c !== chave);
+  if (ignorar) p.ignorados.push(chave);
+  banco.gravar();
+  return p;
+}));
+
 ipcMain.handle('escolherPlanilha', resposta(async () => {
   const r = await dialog.showOpenDialog(janela, {
     title: 'Escolha a planilha de denúncias',

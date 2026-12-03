@@ -26,7 +26,9 @@ npm run montar:windows
 | `importador.js` | Lê a planilha antiga (com senha) e converte a cor do protocolo em situação |
 | `exportador.js` | Gera planilha Excel com as denúncias |
 | `app/modelo.js` | Situações, listas, protocolo automático, leitura de coordenadas, checklist |
-| `app/tela.js` | Telas: painel, lista, ficha, mapa, dados e backup |
+| `app/padronizar.js` | Leitura de municípios pela lista do IBGE e agrupamento de nomes parecidos |
+| `app/municipios.js` | Lista de municípios (IBGE, via github.com/kelvins/municipios-brasileiros) |
+| `app/tela.js` | Telas: painel, lista, ficha, padronizar, mapa, dados e backup |
 
 Os dados ficam em `Documentos/Denúncias APASSUL/` no computador de quem usa. Planilhas e
 arquivos `.dat` estão no `.gitignore`: **dados de denúncias nunca devem ir para o repositório**.

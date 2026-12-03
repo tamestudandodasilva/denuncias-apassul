@@ -48,9 +48,15 @@ const culturasDe = (d) => {
   if (d.culturas.outras) l.push(d.culturas.outras);
   return l;
 };
-function municipioChave(m) {
-  return norm(m).replace(/\s*[\/-]\s*(rs|sc|pr|ms)\s*$/i, '').replace(/\s+/g, ' ');
+// Municípios de uma denúncia: pelo código IBGE quando padronizado; senão pelo texto antigo
+function municipiosDe(d) {
+  const lista = d.denunciado.municipios || [];
+  if (lista.length) return lista.map((m) => ({ chave: 'ibge:' + m.ibge, nome: Padronizar.rotuloMunicipio(m) }));
+  const t = (d.denunciado.municipio || '').trim();
+  if (!t) return [];
+  return [{ chave: 'txt:' + norm(t).replace(/\s*[\/-]\s*(rs|sc|pr|ms)\s*$/i, '').replace(/\s+/g, ' '), nome: t.replace(/\s*[\/-]\s*RS\s*$/i, '').trim() + ' (sem padrão)' }];
 }
+const municipioPadronizado = (d) => !!(d.denunciado.municipios && d.denunciado.municipios.length);
 function dataEnvio(d) {
   return primeiraData(d.orgao.datasEnvio) || primeiraData(d.parceiros.datasEnvio);
 }
@@ -91,8 +97,10 @@ async function chamar(nome, ...args) {
 
 async function carregar() {
   denuncias = await chamar('listar');
+  padronizacao = await chamar('lerPadronizacao');
   ligacoesIdx = null;
   $('#nav-total').textContent = denuncias.length;
+  atualizarContadorPadronizar();
 }
 
 // =====================================================================
@@ -256,6 +264,7 @@ async function ir(tela, param) {
   else if (tela === 'ficha') telaFicha(p, denuncias.find((d) => d.id === param));
   else if (tela === 'mapa') telaMapa(p);
   else if (tela === 'config') telaConfig(p);
+  else if (tela === 'padronizar') telaPadronizar(p, param);
 }
 $$('#nav button').forEach((b) => b.addEventListener('click', () => ir(b.dataset.tela)));
 
@@ -384,7 +393,7 @@ function filtrar() {
     }
     if (filtros.forma && d.formaRecebimento !== filtros.forma) return false;
     if (filtros.orgao && !norm(d.orgao.orgaos).includes(norm(filtros.orgao))) return false;
-    if (filtros.municipio && municipioChave(d.denunciado.municipio) !== filtros.municipio) return false;
+    if (filtros.municipio && !municipiosDe(d).some((m) => m.chave === filtros.municipio)) return false;
     if (filtros.especial === 'conferir' && !(d.conferir || d.status === 'A CLASSIFICAR')) return false;
     if (filtros.especial === 'abertas' && !M.STATUS_ABERTOS.includes(d.status)) return false;
     if (filtros.especial === 'acoes' && !(d.dataProximaAcao && d.dataProximaAcao <= hoje && M.STATUS_ABERTOS.includes(d.status))) return false;
@@ -454,11 +463,10 @@ function telaPainel(p) {
   const porForma = contar(denuncias, (d) => d.formaRecebimento);
   const porOrgao = M.ORGAOS.map((o) => [o, denuncias.filter((d) => norm(d.orgao.orgaos).includes(norm(o))).length]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
   const nomesMun = new Map();
-  const porMun = contar(denuncias, (d) => {
-    const k = municipioChave(d.denunciado.municipio);
-    if (k && !nomesMun.has(k)) nomesMun.set(k, d.denunciado.municipio.replace(/\s*[\/-]\s*RS\s*$/i, '').trim());
-    return k;
-  }).slice(0, 10);
+  const porMun = contar(denuncias, (d) => municipiosDe(d).map((m) => {
+    if (!nomesMun.has(m.chave)) nomesMun.set(m.chave, m.nome);
+    return m.chave;
+  })).slice(0, 10);
 
   const hoje = hojeISO();
   const acoes = denuncias.filter((d) => d.dataProximaAcao && M.STATUS_ABERTOS.includes(d.status))
@@ -537,7 +545,7 @@ const COLUNAS_LISTA = [
   { campo: 'data', rotulo: 'Recebida', valor: (d) => d.dataRecebimento || '' },
   { campo: 'status', rotulo: 'Situação', valor: (d) => M.STATUS.findIndex((s) => s.id === d.status) },
   { campo: 'nome', rotulo: 'Denunciado', valor: (d) => norm(nomeDe(d)) },
-  { campo: 'municipio', rotulo: 'Município', valor: (d) => municipioChave(d.denunciado.municipio) },
+  { campo: 'municipio', rotulo: 'Município', valor: (d) => norm(municipiosDe(d).map((m) => m.nome).join(' ')) },
   { campo: 'culturas', rotulo: 'Culturas', valor: (d) => culturasDe(d).join(',') },
   { campo: 'orgao', rotulo: 'Encaminhada a', valor: (d) => norm(d.orgao.orgaos) },
   { campo: 'acao', rotulo: 'Próxima ação', valor: (d) => d.dataProximaAcao || (d.proximaAcao ? '9' : '') },
@@ -547,7 +555,7 @@ function telaLista(p) {
   const anos = [...new Set(denuncias.map((d) => d.ano).filter(Boolean))].sort((a, b) => b - a);
   const formas = [...new Set([...M.FORMAS, ...denuncias.map((d) => d.formaRecebimento).filter(Boolean)])];
   const nomesMun = new Map();
-  denuncias.forEach((d) => { const k = municipioChave(d.denunciado.municipio); if (k && !nomesMun.has(k)) nomesMun.set(k, d.denunciado.municipio.replace(/\s*[\/-]\s*RS\s*$/i, '').trim()); });
+  denuncias.forEach((d) => municipiosDe(d).forEach((m) => { if (!nomesMun.has(m.chave)) nomesMun.set(m.chave, m.nome); }));
   const muns = [...nomesMun.entries()].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
   const opt = (v, r, sel) => `<option value="${esc(v)}" ${String(sel) === String(v) ? 'selected' : ''}>${esc(r)}</option>`;
 
@@ -631,7 +639,7 @@ function desenharTabela() {
       <td style="white-space:nowrap">${dataBR(d.dataRecebimento) || '<span class="fraco">—</span>'}<div class="fraco">${esc(d.formaRecebimento)}</div></td>
       <td>${chip(d.status)}${d.conferir && d.status !== 'A CLASSIFICAR' ? `<div style="margin-top:4px"><span class="marcador aviso">conferir</span></div>` : ''}</td>
       <td class="quebra"><b>${esc(nomeDe(d))}</b>${d.denunciado.empresa && d.denunciado.empresa !== nomeDe(d) ? `<div class="fraco quebra">${esc(d.denunciado.empresa)}</div>` : ''}</td>
-      <td>${esc(d.denunciado.municipio)}</td>
+      <td>${esc(d.denunciado.municipio)}${d.denunciado.localidade ? `<div class="fraco">${esc(d.denunciado.localidade)}</div>` : ''}${d.denunciado.municipio && !municipioPadronizado(d) ? '<div><span class="marcador aviso" title="Não está na lista oficial. Use a tela Padronizar.">sem padrão</span></div>' : ''}</td>
       <td>${cult.map((c) => `<span class="marcador">${esc(c)}</span>`).join(' ')}</td>
       <td class="quebra">${esc(d.orgao.orgaos === 'x' ? '' : d.orgao.orgaos)}${d.parceiros.status ? `<div class="fraco quebra">${esc(d.parceiros.status)}</div>` : ''}</td>
       <td class="quebra">${d.dataProximaAcao ? `<span class="marcador ${acaoVencida ? 'perigo' : ''}">${dataBR(d.dataProximaAcao)}</span> ` : ''}<span class="fraco">${esc(d.proximaAcao)}</span></td>
@@ -711,8 +719,11 @@ function telaFicha(p, existente) {
         ${campo('Empresa', 'denunciado.empresa', { lista: 'dl-empresas' })}
         ${campo('CNPJ / CPF', 'denunciado.cnpj', { attrs: 'id="in-cnpj"' })}
         ${campo('Contato (telefone)', 'denunciado.contato')}
-        ${campo('Município', 'denunciado.municipio', { lista: 'dl-municipios' })}
         <label class="campo"><span>Coordenadas</span><div class="entrada-com-botao"><input data-c="denunciado.coordenadas" value="${esc(d.denunciado.coordenadas)}" placeholder="28°02'20.5&quot;S 54°19'15.1&quot;W"><button class="btn" type="button" id="btn-mapa" title="Abrir no Google Maps">${ICONE.mapa}</button></div><span class="dica" id="coord-dica"></span></label>
+        <div class="campo ocupa2"><span>Município(s) — lista oficial do IBGE</span>
+          <div class="mun-caixa" id="mun-caixa"><span id="mun-chips"></span><input id="mun-busca" list="dl-ibge" placeholder="Digite o nome e escolha na lista…" autocomplete="off"></div>
+          <span class="dica" id="mun-dica"></span></div>
+        ${campo('Localidade / distrito', 'denunciado.localidade', { dica: 'Distrito, linha, comunidade ou interior' })}
         ${campo('Endereço / referência', 'denunciado.endereco', { tipo: 'textarea', classe: 'ocupa2', linhas: 2 })}
         <label class="campo"><span>Rede social / links</span><textarea data-c="denunciado.redeSocial" rows="2">${esc(d.denunciado.redeSocial)}</textarea><span class="dica" id="links-rede"></span></label>
       </div></section>
@@ -767,7 +778,7 @@ function telaFicha(p, existente) {
   ${datalist('dl-formas', [...M.FORMAS, ...denuncias.map((x) => x.formaRecebimento)])}
   ${datalist('dl-outras', denuncias.map((x) => x.culturas.outras).filter((x) => x && x !== 'Outras'))}
   ${datalist('dl-empresas', denuncias.map((x) => x.denunciado.empresa))}
-  ${datalist('dl-municipios', denuncias.map((x) => x.denunciado.municipio.replace(/\s*[\/-]\s*RS\s*$/i, '').trim()))}
+  <datalist id="dl-ibge">${DATALIST_IBGE}</datalist>
   ${datalist('dl-acoes', ['Investigar', 'Contatar potencial vendedor em fevereiro', 'Contatar potencial vendedor em julho', 'Cobrar MAPA', 'Encaminhar SEAPI', 'Revisitar', 'Definir melhor endereçamento', 'Verificar com o denunciante'])}
   ${datalist('dl-parceiros', [...M.PARCEIROS, ...denuncias.map((x) => x.parceiros.status).filter((x) => x && x.length < 40)])}
   ${datalist('dl-par-situacao', denuncias.map((x) => x.parceiros.situacao).filter((x) => x && x.length < 40))}
@@ -818,7 +829,7 @@ function telaFicha(p, existente) {
   });
   $('#btn-mapa').onclick = () => {
     const c = M.lerCoordenadas(ficha.d.denunciado.coordenadas);
-    const alvo = c ? `${c.lat.toFixed(6)},${c.lng.toFixed(6)}` : [ficha.d.denunciado.endereco, ficha.d.denunciado.municipio].filter(Boolean).join(', ');
+    const alvo = c ? `${c.lat.toFixed(6)},${c.lng.toFixed(6)}` : [ficha.d.denunciado.endereco, ficha.d.denunciado.localidade, ficha.d.denunciado.municipio].filter(Boolean).join(', ');
     if (!alvo) return avisar('Preencha coordenadas, endereço ou município.', true);
     chamar('abrirLink', 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(alvo)).catch((e) => avisar(e.message, true));
   };
@@ -839,6 +850,53 @@ function telaFicha(p, existente) {
       ir('lista');
     } catch (err) { avisar(err.message, true); }
   };
+  // ---- município pela lista oficial ----
+  const desenharMunicipios = () => {
+    const lista = ficha.d.denunciado.municipios || [];
+    $('#mun-chips').innerHTML = lista.map((m, i) => `<span class="chip-mun">${esc(Padronizar.rotuloMunicipio(m))}<button type="button" data-tirar="${i}" title="Remover">×</button></span>`).join('');
+    $$('#mun-chips [data-tirar]').forEach((b) => b.addEventListener('click', () => {
+      ficha.d.denunciado.municipios.splice(+b.dataset.tirar, 1);
+      ficha.d.denunciado.municipio = Padronizar.textoMunicipios(ficha.d.denunciado.municipios);
+      marcarSujo(); desenharMunicipios(); atualizarLaterais();
+    }));
+    const dica = $('#mun-dica');
+    const antigo = (ficha.original?.denunciado.municipio || '').trim();
+    if (!lista.length && antigo) {
+      const a = Padronizar.analisarMunicipio(antigo);
+      dica.innerHTML = `Na planilha estava: <b>“${esc(antigo)}”</b>. ${a && a.municipios.length ? `<a href="#" id="mun-usar">Usar ${esc(Padronizar.textoMunicipios(a.municipios))}${a.localidade ? ` (localidade: ${esc(a.localidade)})` : ''}</a>` : 'Escolha o município na lista.'}`;
+      if ($('#mun-usar')) $('#mun-usar').onclick = (e) => {
+        e.preventDefault();
+        ficha.d.denunciado.municipios = a.municipios.map(({ ibge, nome, uf }) => ({ ibge, nome, uf }));
+        ficha.d.denunciado.municipio = Padronizar.textoMunicipios(a.municipios);
+        if (a.localidade && !ficha.d.denunciado.localidade) { ficha.d.denunciado.localidade = a.localidade; $('[data-c="denunciado.localidade"]').value = a.localidade; }
+        marcarSujo(); desenharMunicipios(); atualizarLaterais();
+      };
+    } else {
+      dica.textContent = lista.length ? '' : 'Digite e escolha na lista. Pode adicionar mais de um.';
+    }
+  };
+  const adicionarMunicipio = () => {
+    const inp = $('#mun-busca');
+    const v = inp.value.trim();
+    if (!v) return;
+    let m = IBGE_POR_ROTULO.get(v);
+    if (!m) {
+      const r = Padronizar.buscarMunicipio(v.replace(/\s+-\s+[A-Z]{2}$/, ''), '');
+      if (!r) { avisar(`“${v}” não está na lista oficial de municípios.`, true); return; }
+      m = r.m;
+      if (r.tipo !== 'exato') avisar(`Entendi como ${Padronizar.rotuloMunicipio(m)}.`);
+    }
+    ficha.d.denunciado.municipios = ficha.d.denunciado.municipios || [];
+    if (!ficha.d.denunciado.municipios.some((x) => x.ibge === m.ibge)) ficha.d.denunciado.municipios.push({ ibge: m.ibge, nome: m.nome, uf: m.uf });
+    ficha.d.denunciado.municipio = Padronizar.textoMunicipios(ficha.d.denunciado.municipios);
+    inp.value = '';
+    marcarSujo(); desenharMunicipios(); atualizarLaterais();
+  };
+  $('#mun-busca').addEventListener('change', adicionarMunicipio);
+  $('#mun-busca').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); adicionarMunicipio(); } });
+  $('#mun-caixa').addEventListener('click', (e) => { if (e.target.id === 'mun-caixa') $('#mun-busca').focus(); });
+  desenharMunicipios();
+
   atualizarLaterais();
   if (nova) $('[data-c="formaRecebimento"]').focus();
 }
@@ -890,6 +948,7 @@ async function salvarFicha() {
     if (i >= 0) denuncias[i] = salvo; else denuncias.push(salvo);
     ligacoesIdx = null;
     $('#nav-total').textContent = denuncias.length;
+    atualizarContadorPadronizar();
     ficha.sujo = false;
     avisar(ficha.nova ? `Denúncia ${salvo.protocolo} registrada.` : 'Alterações salvas.');
     ir('ficha', salvo.id);
@@ -908,9 +967,17 @@ document.addEventListener('click', () => { if (telaAtual && telaAtual !== 'ficha
 // =====================================================================
 function telaMapa(p) {
   const lista = filtrar();
-  const comCoord = lista.map((d) => ({ d, c: M.lerCoordenadas(d.denunciado.coordenadas) })).filter((x) => x.c);
+  const comCoord = lista.map((d) => {
+    const c = M.lerCoordenadas(d.denunciado.coordenadas);
+    if (c) return { d, c };
+    const m = (d.denunciado.municipios || [])[0] && Padronizar.porCodigo.get(d.denunciado.municipios[0].ibge);
+    // sem coordenada: mostra na sede do município (com um pequeno deslocamento para não sobrepor)
+    if (m) { const k = (d.numero || 0) * 2.399; return { d, c: { lat: m.lat + Math.sin(k) * 0.012, lng: m.lng + Math.cos(k) * 0.012 }, sede: true }; }
+    return null;
+  }).filter(Boolean);
+  const nSede = comCoord.filter((x) => x.sede).length;
   const temFiltro = lista.length !== denuncias.length;
-  p.innerHTML = cabecalho('Mapa das denúncias', `${comCoord.length} com coordenadas${temFiltro ? ` (de ${lista.length} filtradas na lista)` : ` de ${denuncias.length}`} · o mapa de fundo precisa de internet`,
+  p.innerHTML = cabecalho('Mapa das denúncias', `${comCoord.length - nSede} pelas coordenadas + ${nSede} na sede do município (círculo vazado)${temFiltro ? ` (de ${lista.length} filtradas na lista)` : ` de ${denuncias.length}`} · o mapa de fundo precisa de internet`,
     temFiltro ? '<button class="btn" id="m-limpar">Mostrar todas</button>' : '') + `
   <div class="conteudo">
     <div class="legenda-mapa">${M.STATUS.filter((s) => comCoord.some((x) => x.d.status === s.id)).map((s) => chip(s.id)).join('')}</div>
@@ -923,14 +990,16 @@ function telaMapa(p) {
     maxZoom: 18, attribution: '&copy; colaboradores do OpenStreetMap',
   }).addTo(mapaLeaflet);
   const pontos = [];
-  for (const { d, c } of comCoord) {
+  for (const { d, c, sede } of comCoord) {
     const s = statusInfo(d.status);
-    const m = L.circleMarker([c.lat, c.lng], { radius: 7, color: '#ffffff', weight: 2, fillColor: s.cor, fillOpacity: 1 }).addTo(mapaLeaflet);
+    const m = L.circleMarker([c.lat, c.lng], sede
+      ? { radius: 6, color: s.cor, weight: 3, fillColor: '#ffffff', fillOpacity: 0.9 }
+      : { radius: 7, color: '#ffffff', weight: 2, fillColor: s.cor, fillOpacity: 1 }).addTo(mapaLeaflet);
     const div = document.createElement('div');
     div.innerHTML = `<b>${esc(d.protocolo)}</b> · ${esc(s.id)}<br>${esc(nomeDe(d))}<br><span style="color:#666">${esc(d.denunciado.municipio)}</span><br><a href="#">Abrir ficha</a>`;
     div.querySelector('a').addEventListener('click', (e) => { e.preventDefault(); telaAnteriorAFicha = 'mapa'; ir('ficha', d.id); });
     m.bindPopup(div);
-    m.bindTooltip(`${d.protocolo} · ${nomeDe(d)}`);
+    m.bindTooltip(`${d.protocolo} · ${nomeDe(d)}${sede ? ' (sem coordenada: sede do município)' : ''}`);
     pontos.push([c.lat, c.lng]);
   }
   if (pontos.length) mapaLeaflet.fitBounds(pontos, { padding: [30, 30], maxZoom: 12 });
@@ -1028,6 +1097,302 @@ async function exportar(ids) {
     if (arq) avisar('Planilha salva.');
   } catch (err) {
     avisar(err.message, true);
+  }
+}
+
+
+// =====================================================================
+//  PADRONIZAR (municípios pela lista do IBGE, empresas, infratores, CPF no nome)
+// =====================================================================
+/* global Padronizar */
+let padronizacao = { ignorados: [] };
+const IBGE_POR_ROTULO = new Map(Padronizar.LISTA.map(([ibge, nome, uf, lat, lng]) => [`${nome} - ${uf}`, { ibge, nome, uf, lat, lng }]));
+const DATALIST_IBGE = [...IBGE_POR_ROTULO.keys()].map((k) => `<option value="${esc(k)}">`).join('');
+
+function pendenciasPadronizar() {
+  const ign = new Set(padronizacao.ignorados || []);
+  // municípios: agrupa por texto antigo
+  const porTexto = new Map();
+  for (const d of denuncias) {
+    const t = (d.denunciado.municipio || '').trim();
+    if (!t || municipioPadronizado(d)) continue;
+    if (!porTexto.has(t)) porTexto.set(t, []);
+    porTexto.get(t).push(d);
+  }
+  const municipios = [...porTexto.entries()]
+    .filter(([t]) => !ign.has('mun:' + t))
+    .map(([t, ds]) => ({ texto: t, ds, analise: Padronizar.analisarMunicipio(t) }))
+    .sort((a, b) => b.ds.length - a.ds.length || a.texto.localeCompare(b.texto, 'pt-BR'));
+  // sem município, mas com coordenadas: sugere a sede mais próxima
+  const porLocal = [];
+  for (const d of denuncias) {
+    if ((d.denunciado.municipio || '').trim() || municipioPadronizado(d) || ign.has('loc:' + d.id)) continue;
+    const c = M.lerCoordenadas(d.denunciado.coordenadas);
+    if (!c) continue;
+    let melhor = null;
+    for (const [ibge, nome, uf, lat, lng] of Padronizar.LISTA) {
+      const km = Math.hypot((c.lat - lat) * 111, (c.lng - lng) * 111 * Math.cos(c.lat * Math.PI / 180));
+      if (!melhor || km < melhor.km) melhor = { m: { ibge, nome, uf }, km };
+    }
+    if (melhor && melhor.km <= 40) porLocal.push({ d, ...melhor });
+  }
+  const itens = (campo) => denuncias.map((d) => ({ id: d.id, valor: d.denunciado[campo], cnpj: d.denunciado.cnpj }));
+  const empresas = Padronizar.agruparNomes(itens('empresa'), 'empresa', padronizacao.ignorados);
+  const infratores = Padronizar.agruparNomes(itens('nome'), 'infrator', padronizacao.ignorados);
+  const documentos = denuncias.map((d) => ({ d, s: Padronizar.separarDoNome(d.denunciado.nome) }))
+    .filter((x) => x.s && !ign.has('doc:' + x.d.id));
+  return { municipios, porLocal, empresas, infratores, documentos };
+}
+
+function atualizarContadorPadronizar() {
+  const el = $('#nav-padronizar');
+  if (!el) return;
+  const p = pendenciasPadronizar();
+  const n = p.municipios.length + p.porLocal.length + p.empresas.length + p.infratores.length + p.documentos.length;
+  el.textContent = n;
+  el.hidden = n === 0;
+}
+
+async function aplicarLote(lote, mensagem) {
+  if (!lote.length) return;
+  try {
+    const alteradas = await chamar('aplicarLote', lote);
+    for (const a of alteradas) {
+      const i = denuncias.findIndex((x) => x.id === a.id);
+      if (i >= 0) denuncias[i] = a;
+    }
+    ligacoesIdx = null;
+    atualizarContadorPadronizar();
+    avisar(mensagem || `${alteradas.length} denúncia(s) atualizada(s).`);
+  } catch (err) {
+    avisar(err.message, true);
+  }
+}
+
+async function ignorar(chave) {
+  try {
+    padronizacao = await chamar('ignorarPadronizacao', chave, true);
+    atualizarContadorPadronizar();
+  } catch (err) { avisar(err.message, true); }
+}
+
+const juntarLocalidade = (atual, nova) => [...new Set([atual, nova].map((x) => (x || '').trim()).filter(Boolean))].join(' / ');
+
+function loteMunicipio(ds, municipios, localidade, origem) {
+  const texto = Padronizar.textoMunicipios(municipios);
+  return ds.map((d) => ({
+    id: d.id,
+    campos: {
+      'denunciado.municipios': municipios.map(({ ibge, nome, uf }) => ({ ibge, nome, uf })),
+      'denunciado.municipio': texto,
+      'denunciado.localidade': juntarLocalidade(d.denunciado.localidade, localidade),
+    },
+    texto: `Município padronizado: “${origem || d.denunciado.municipio || '(vazio)'}” → “${texto}”${localidade ? ` (localidade: ${localidade})` : ''}`,
+  }));
+}
+
+const ROTULO_TIPO_MUN = {
+  exato: ['Igual à lista oficial', ''],
+  provavel: ['Provável erro de digitação', 'aviso'],
+  parcial: ['Parte não é município', 'aviso'],
+  nao: ['Não encontrado na lista', 'perigo'],
+};
+
+function telaPadronizar(p, aba = 'municipios') {
+  const pend = pendenciasPadronizar();
+  const exatos = pend.municipios.filter((x) => x.analise && x.analise.tipo === 'exato');
+  const revisar = pend.municipios.filter((x) => !x.analise || x.analise.tipo !== 'exato');
+  const nMun = pend.municipios.length + pend.porLocal.length;
+  const abas = [
+    ['municipios', 'Municípios', nMun],
+    ['empresas', 'Empresas', pend.empresas.length],
+    ['infratores', 'Infratores', pend.infratores.length],
+    ['documentos', 'CPF/CNPJ no nome', pend.documentos.length],
+  ];
+  p.innerHTML = cabecalho('Padronizar nomes', 'Nada muda sem a sua confirmação. Antes de cada aplicação é feita uma cópia de segurança, e a grafia antiga fica registrada no histórico de cada denúncia.') + `
+  <div class="conteudo">
+    <div class="abas">${abas.map(([id, r, n]) => `<button class="aba ${id === aba ? 'ativa' : ''}" data-aba="${id}">${r}<span class="contador-aba ${n ? '' : 'zero'}">${n}</span></button>`).join('')}</div>
+    <div id="corpo-aba"></div>
+  </div>`;
+  $$('.aba', p).forEach((b) => b.addEventListener('click', () => telaPadronizar(p, b.dataset.aba)));
+  const corpo = $('#corpo-aba');
+  const recarregar = () => telaPadronizar(p, aba);
+
+  if (aba === 'municipios') {
+    const nExatos = exatos.reduce((s, x) => s + x.ds.length, 0);
+    corpo.innerHTML = `
+      ${!nMun ? '<div class="cartao"><div class="vazio">Todos os municípios estão padronizados pela lista oficial do IBGE. 🎉</div></div>' : ''}
+      ${exatos.length ? `<section class="cartao bloco"><h3>Iguais à lista oficial <small>${nExatos} denúncia(s)</small></h3><div class="corpo">
+        <p class="explica">Só muda acento, maiúscula ou o “/RS”. Ex.: ${exatos.slice(0, 3).map((x) => `“${esc(x.texto)}” → <b>${esc(Padronizar.textoMunicipios(x.analise.municipios))}</b>`).join(', ')}.</p>
+        <button class="btn primario" id="pz-exatos">Padronizar estas ${nExatos}</button></div></section>` : ''}
+      ${revisar.length ? `<section class="cartao bloco"><h3>Para revisar <small>${revisar.length} grafia(s)</small></h3><div class="corpo">
+        <p class="explica">Confira a sugestão. Use × para tirar um município errado e o campo ao lado para incluir outro. O que não for município (distrito, linha, comunidade) vai para “Localidade”.</p>
+        <table class="tabela tabela-pz"><thead><tr><th>Como estava</th><th>Sugestão (lista oficial)</th><th>Localidade</th><th></th></tr></thead><tbody>
+        ${revisar.map((x, i) => {
+          const [rot, cls] = ROTULO_TIPO_MUN[x.analise ? x.analise.tipo : 'nao'];
+          return `<tr data-i="${i}">
+            <td><div class="original">${esc(x.texto.length > 140 ? x.texto.slice(0, 140) + '…' : x.texto)}</div><div class="fraco">${x.ds.length} denúncia(s) · <span class="marcador ${cls}">${rot}</span></div></td>
+            <td><div class="mun-caixa pequena"><span class="chips-sug"></span><input class="add-mun" list="dl-ibge" placeholder="incluir…" autocomplete="off"></div></td>
+            <td><input class="entrada loc" value="${esc(x.analise ? x.analise.localidade : '')}" placeholder="—"></td>
+            <td class="acoes-linha"><button class="btn pequeno primario aplicar">Aplicar</button><button class="btn pequeno ign" title="Deixar como está e não mostrar mais">Manter</button></td>
+          </tr>`;
+        }).join('')}</tbody></table></div></section>` : ''}
+      ${pend.porLocal.length ? `<section class="cartao bloco"><h3>Sem município, mas com coordenadas <small>${pend.porLocal.length}</small></h3><div class="corpo">
+        <p class="explica">Sugestão pela <b>sede de município mais próxima</b> das coordenadas. Confira: perto da divisa, a sede mais próxima pode ser de outro município.</p>
+        <table class="tabela tabela-pz"><thead><tr><th>Denúncia</th><th>Coordenadas</th><th>Sugestão</th><th></th></tr></thead><tbody>
+        ${pend.porLocal.map((x, i) => `<tr data-l="${i}"><td><b>${esc(x.d.protocolo)}</b><div class="fraco">${esc(nomeDe(x.d))}</div></td><td class="fraco">${esc(x.d.denunciado.coordenadas.slice(0, 60))}</td>
+          <td><b>${esc(Padronizar.rotuloMunicipio(x.m))}</b><div class="fraco">sede a ${x.km.toFixed(0)} km</div></td>
+          <td class="acoes-linha"><button class="btn pequeno primario aplicar-l">Aplicar</button><button class="btn pequeno ign-l">Ignorar</button></td></tr>`).join('')}
+        </tbody></table><button class="btn" id="pz-local-todos" style="margin-top:10px">Aplicar todas as ${pend.porLocal.length} sugestões</button></div></section>` : ''}
+      <datalist id="dl-ibge">${DATALIST_IBGE}</datalist>`;
+
+    if ($('#pz-exatos')) $('#pz-exatos').onclick = async () => {
+      const lote = exatos.flatMap((x) => loteMunicipio(x.ds, x.analise.municipios, x.analise.localidade, x.texto));
+      await aplicarLote(lote, `${lote.length} denúncia(s) com município padronizado.`);
+      recarregar();
+    };
+    // linhas de revisão: cada uma com sua lista editável
+    $$('tr[data-i]', corpo).forEach((tr) => {
+      const x = revisar[+tr.dataset.i];
+      const sel = (x.analise ? x.analise.municipios : []).map(({ ibge, nome, uf }) => ({ ibge, nome, uf }));
+      const desenhar = () => {
+        $('.chips-sug', tr).innerHTML = sel.map((m, j) => `<span class="chip-mun">${esc(Padronizar.rotuloMunicipio(m))}<button type="button" data-j="${j}">×</button></span>`).join('') || '<span class="fraco">nenhum</span>';
+        $$('.chips-sug [data-j]', tr).forEach((b) => b.addEventListener('click', () => { sel.splice(+b.dataset.j, 1); desenhar(); }));
+      };
+      const add = $('.add-mun', tr);
+      const incluir = () => {
+        const m = IBGE_POR_ROTULO.get(add.value.trim()) || Padronizar.buscarMunicipio(add.value, '')?.m;
+        if (!m) { if (add.value.trim()) avisar('Não está na lista oficial.', true); return; }
+        if (!sel.some((s) => s.ibge === m.ibge)) sel.push({ ibge: m.ibge, nome: m.nome, uf: m.uf });
+        add.value = '';
+        desenhar();
+      };
+      add.addEventListener('change', incluir);
+      add.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); incluir(); } });
+      desenhar();
+      $('.aplicar', tr).onclick = async () => {
+        if (!sel.length) return avisar('Escolha pelo menos um município da lista, ou clique em “Manter”.', true);
+        await aplicarLote(loteMunicipio(x.ds, sel, $('.loc', tr).value.trim(), x.texto), `“${x.texto.slice(0, 40)}” padronizado em ${x.ds.length} denúncia(s).`);
+        recarregar();
+      };
+      $('.ign', tr).onclick = async () => { await ignorar('mun:' + x.texto); recarregar(); };
+    });
+    $$('tr[data-l]', corpo).forEach((tr) => {
+      const x = pend.porLocal[+tr.dataset.l];
+      $('.aplicar-l', tr).onclick = async () => { await aplicarLote(loteMunicipio([x.d], [x.m], '', ''), 'Município definido pela localização.'); recarregar(); };
+      $('.ign-l', tr).onclick = async () => { await ignorar('loc:' + x.d.id); recarregar(); };
+    });
+    if ($('#pz-local-todos')) $('#pz-local-todos').onclick = async () => {
+      if (!(await confirmar('Aplicar todas as sugestões pela localização?', `${pend.porLocal.length} denúncias vão receber o município da sede mais próxima das coordenadas.`, 'Aplicar todas'))) return;
+      await aplicarLote(pend.porLocal.flatMap((x) => loteMunicipio([x.d], [x.m], '', '')), 'Municípios definidos pela localização.');
+      recarregar();
+    };
+    return;
+  }
+
+  if (aba === 'empresas' || aba === 'infratores') {
+    const tipo = aba === 'empresas' ? 'empresa' : 'infrator';
+    const campoDen = tipo === 'empresa' ? 'empresa' : 'nome';
+    const grupos = aba === 'empresas' ? pend.empresas : pend.infratores;
+    const exatosG = grupos.filter((g) => g.tipo === 'exato');
+    corpo.innerHTML = `
+      ${!grupos.length ? `<div class="cartao"><div class="vazio">Nenhum ${tipo === 'empresa' ? 'nome de empresa' : 'nome de infrator'} com grafias diferentes para revisar.</div></div>` : ''}
+      ${exatosG.length ? `<div class="aviso-conferir" style="margin-bottom:14px;background:var(--marca-clara);color:var(--marca-escura);border-color:#bcdccd">
+        ${exatosG.length} grupo(s) só diferem em acento, maiúscula ou pontuação.
+        <button class="btn pequeno primario" id="pz-g-exatos" style="margin-left:auto">Unificar estes ${exatosG.length} usando a sugestão</button></div>` : ''}
+      <p class="explica">${tipo === 'infrator' ? 'Só a parte do nome é trocada. O que vem depois (ex.: “ - CPF …”, “(apelido)”) continua igual. ' : ''}Desmarque uma grafia se ela for de outra ${tipo === 'empresa' ? 'empresa' : 'pessoa'}. Nomes de pessoas nunca são unificados automaticamente.</p>
+      <div class="grupos-pz">${grupos.map((g, i) => `
+        <section class="cartao grupo-pz" data-g="${i}">
+          <div class="grupo-topo"><span class="marcador ${g.tipo === 'exato' ? '' : 'aviso'}">${esc(g.motivo)}</span></div>
+          <div class="corpo">
+            ${g.variantes.map((v, j) => `<label class="variante">
+              <input type="checkbox" class="inclui" data-j="${j}" checked>
+              <input type="radio" name="esc-${i}" class="escolhe" data-j="${j}" ${v.valor === g.sugestao ? 'checked' : ''} title="Usar esta grafia">
+              <span class="valor">${esc(v.valor)}</span>
+              <a href="#" class="fraco ver" data-j="${j}">${v.n} denúncia(s)</a>
+            </label>`).join('')}
+            <div class="variante"><span style="width:34px"></span><input type="radio" name="esc-${i}" class="escolhe" data-j="outra"><input class="entrada outra" placeholder="ou digite outra grafia…"></div>
+            <div class="acoes-grupo"><button class="btn pequeno primario unificar">Unificar</button><button class="btn pequeno naosao">Não são o mesmo</button></div>
+          </div>
+        </section>`).join('')}</div>`;
+    const loteGrupo = (g, escolhida, incluidas) => {
+      const lote = [];
+      for (const v of g.variantes) {
+        if (!incluidas.includes(v) || v.valor === escolhida) continue;
+        for (const id of v.ids) {
+          const d = denuncias.find((x) => x.id === id);
+          if (!d) continue;
+          const atual = d.denunciado[campoDen];
+          const novo = Padronizar.trocarParteNome(atual, escolhida, tipo);
+          if (novo === atual) continue;
+          lote.push({ id, campos: { ['denunciado.' + campoDen]: novo }, texto: `${tipo === 'empresa' ? 'Empresa' : 'Nome do infrator'} padronizado: “${atual}” → “${novo}”` });
+        }
+      }
+      return lote;
+    };
+    if ($('#pz-g-exatos')) $('#pz-g-exatos').onclick = async () => {
+      const lote = exatosG.flatMap((g) => loteGrupo(g, g.sugestao, g.variantes));
+      await aplicarLote(lote, `${lote.length} denúncia(s) atualizada(s).`);
+      recarregar();
+    };
+    $$('.grupo-pz', corpo).forEach((el) => {
+      const g = grupos[+el.dataset.g];
+      const outra = $('.outra', el);
+      outra.addEventListener('input', () => { $('.escolhe[data-j="outra"]', el).checked = true; });
+      $$('.ver', el).forEach((a) => a.addEventListener('click', (e) => {
+        e.preventDefault();
+        const v = g.variantes[+a.dataset.j];
+        abrirListaCom({ ids: new Set(v.ids), rotuloIds: v.valor });
+      }));
+      $('.unificar', el).onclick = async () => {
+        const r = $('.escolhe:checked', el);
+        const escolhida = r?.dataset.j === 'outra' ? outra.value.trim() : g.variantes[+r?.dataset.j]?.valor;
+        if (!escolhida) return avisar('Escolha a grafia correta.', true);
+        const incluidas = g.variantes.filter((_, j) => $(`.inclui[data-j="${j}"]`, el).checked);
+        if (incluidas.length < 2 && !(r?.dataset.j === 'outra' && incluidas.length)) return avisar('Marque pelo menos duas grafias para unificar.', true);
+        const lote = loteGrupo(g, escolhida, incluidas);
+        if (!lote.length) return avisar('Nada a mudar.', true);
+        await aplicarLote(lote, `Unificado como “${escolhida}” em ${lote.length} denúncia(s).`);
+        recarregar();
+      };
+      $('.naosao', el).onclick = async () => { await ignorar(g.chave); recarregar(); };
+    });
+    return;
+  }
+
+  if (aba === 'documentos') {
+    const docs = pend.documentos;
+    corpo.innerHTML = !docs.length ? '<div class="cartao"><div class="vazio">Nenhum CPF, CNPJ ou telefone misturado no nome do infrator.</div></div>' : `
+      <p class="explica">O número sai do nome e vai para o campo certo (CNPJ/CPF ou Contato). Se o campo já tiver outro número, os dois ficam, separados por “|”.</p>
+      <section class="cartao"><table class="tabela tabela-pz"><thead><tr><th style="width:30px"><input type="checkbox" id="doc-todos" checked></th><th>Denúncia</th><th>Nome hoje</th><th>Como fica</th></tr></thead><tbody>
+      ${docs.map((x, i) => `<tr><td><input type="checkbox" class="doc" data-i="${i}" checked></td><td><b>${esc(x.d.protocolo)}</b></td>
+        <td class="fraco">${esc(x.d.denunciado.nome)}</td>
+        <td><b>${esc(x.s.nome)}</b>${x.s.documentos.length ? `<div class="fraco">CNPJ/CPF: ${esc(x.s.documentos.join(' | '))}</div>` : ''}${x.s.telefones.length ? `<div class="fraco">Contato: ${esc(x.s.telefones.join(' | '))}</div>` : ''}</td></tr>`).join('')}
+      </tbody></table>
+      <div class="rodape-tabela"><button class="btn primario" id="doc-aplicar">Aplicar nos marcados</button><button class="btn" id="doc-ignorar">Manter os desmarcados como estão</button></div></section>`;
+    if (!docs.length) return;
+    $('#doc-todos').onchange = (e) => $$('.doc', corpo).forEach((c) => { c.checked = e.target.checked; });
+    const juntar = (atual, novos) => {
+      const partes = String(atual || '').split('|').map((s) => s.trim()).filter(Boolean);
+      for (const n of novos) if (!partes.some((p) => M.soDigitos(p) === M.soDigitos(n))) partes.push(n);
+      return partes.join(' | ');
+    };
+    $('#doc-aplicar').onclick = async () => {
+      const lote = $$('.doc:checked', corpo).map((c) => {
+        const { d, s } = docs[+c.dataset.i];
+        const campos = { 'denunciado.nome': s.nome };
+        if (s.documentos.length) campos['denunciado.cnpj'] = juntar(d.denunciado.cnpj, s.documentos);
+        if (s.telefones.length) campos['denunciado.contato'] = juntar(d.denunciado.contato, s.telefones);
+        return { id: d.id, campos, texto: `CPF/CNPJ/telefone retirado do nome: “${d.denunciado.nome}” → “${s.nome}”` };
+      });
+      if (!lote.length) return avisar('Nenhuma linha marcada.', true);
+      await aplicarLote(lote);
+      recarregar();
+    };
+    $('#doc-ignorar').onclick = async () => {
+      for (const c of $$('.doc:not(:checked)', corpo)) await ignorar('doc:' + docs[+c.dataset.i].d.id);
+      recarregar();
+    };
   }
 }
 

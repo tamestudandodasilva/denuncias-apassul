@@ -61,7 +61,7 @@
       dataProximaAcao: '',
       parceiros: { status: '', protocolo: '', datasEnvio: '', resumo: '', volume: '', situacao: '' },
       orgao: { orgaos: '', protocoloMapa: '', datasEnvio: '', observacao: '', retorno: '', resumo: '', volume: '', dataRetorno: '', situacao: '' },
-      denunciado: { nome: '', contato: '', redeSocial: '', empresa: '', cnpj: '', municipio: '', coordenadas: '', endereco: '' },
+      denunciado: { nome: '', contato: '', redeSocial: '', empresa: '', cnpj: '', municipio: '', municipios: [], localidade: '', coordenadas: '', endereco: '' },
       cultivar: '',
       codigoDenunciante: '',
       observacoes: '',
@@ -128,7 +128,7 @@
     const temCultura = Object.entries(d.culturas || {}).some(([k, v]) => (k === 'outras' ? !!v : v === true));
     return [
       { item: 'Nome do infrator ou empresa', ok: !!(den.nome && den.nome !== '*') || !!den.empresa },
-      { item: 'Município', ok: !!den.municipio },
+      { item: 'Município', ok: !!((den.municipios && den.municipios.length) || den.municipio) },
       { item: 'Localização (coordenadas ou endereço)', ok: !!(den.coordenadas || den.endereco) },
       { item: 'Cultura envolvida', ok: temCultura },
       { item: 'Data de recebimento', ok: !!d.dataRecebimento },

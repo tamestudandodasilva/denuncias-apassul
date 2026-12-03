@@ -1,6 +1,31 @@
 DENÚNCIAS APASSUL — Controle de protocolos de denúncias
 =======================================================
 
+NOVIDADES DA VERSÃO 1.1
+- Tela "Padronizar":
+  * Municípios pela lista oficial do IBGE (5.570 municípios, com código).
+    Os que só diferem em acento, maiúscula ou "/RS" são corrigidos com um
+    clique; erros de digitação (ex.: "São Grabriel") aparecem para revisar.
+    Distrito, linha ou comunidade vai para o campo "Localidade".
+  * Denúncias sem município, mas com coordenadas: sugere o município pela
+    sede mais próxima (confira perto de divisas).
+  * Empresas e infratores escritos de jeitos diferentes: vocês escolhem a
+    grafia certa. Nomes nunca são juntados sem confirmação.
+  * CPF/CNPJ digitado dentro do nome do infrator vai para o campo certo.
+  Antes de cada aplicação é feita uma cópia de segurança, e a grafia antiga
+  fica no histórico de cada denúncia.
+- Na ficha, o município é escolhido da lista oficial (pode ter mais de um)
+  e há um campo novo "Localidade / distrito".
+- No mapa, denúncias sem coordenadas aparecem na sede do município
+  (círculo vazado).
+
+COMO ATUALIZAR DE UMA VERSÃO ANTERIOR
+1. Feche o app.
+2. Apague a pasta antiga do PROGRAMA (ex.: C:\Denuncias APASSUL).
+   NÃO apague Documentos\Denúncias APASSUL: é lá que estão os dados.
+3. Descompacte o novo .zip no mesmo lugar e abra normalmente,
+   com a mesma senha.
+
 COMO ABRIR
 1. Descompacte o arquivo .zip numa pasta fixa (ex.: C:\Denuncias APASSUL).
    Não rode de dentro do .zip.

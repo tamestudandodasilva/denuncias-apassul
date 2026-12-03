@@ -6,6 +6,7 @@
 const ExcelJS = require('exceljs');
 const officeCrypto = require('officecrypto-tool');
 const { STATUS, novaDenuncia } = require('./app/modelo.js');
+const Padronizar = require('./app/padronizar.js');
 
 // Cores que não estão na legenda, mas cujo significado foi confirmado pela equipe.
 const CORES_CONFIRMADAS = {
@@ -227,6 +228,17 @@ async function importarPlanilha(buffer, senha) {
       coordenadas: t(C.coord),
       endereco: t(C.endereco),
     };
+    // Município: se o texto bate exatamente com a lista oficial (só muda acento, maiúscula ou "/RS"),
+    // já entra padronizado; os demais ficam para revisão na tela "Padronizar".
+    const analise = Padronizar.analisarMunicipio(d.denunciado.municipio);
+    let notaMun = '';
+    if (analise && analise.tipo === 'exato') {
+      d.denunciado.municipios = analise.municipios.map(({ ibge, nome, uf }) => ({ ibge, nome, uf }));
+      const novo = Padronizar.textoMunicipios(analise.municipios);
+      if (novo !== d.denunciado.municipio) notaMun = `; município "${d.denunciado.municipio}" padronizado como "${novo}"`;
+      d.denunciado.municipio = novo;
+      resumo.municipiosPadronizados = (resumo.municipiosPadronizados || 0) + 1;
+    }
     d.cultivar = t(C.cultivar);
     d.codigoDenunciante = t(C.denunciante);
     d.observacoes = t(C.obs);
@@ -252,7 +264,7 @@ async function importarPlanilha(buffer, senha) {
 
     d.criadoEm = d.dataRecebimento ? d.dataRecebimento + 'T12:00:00.000Z' : agora;
     d.atualizadoEm = agora;
-    d.historico = [{ quando: agora, usuario: 'Importação', texto: 'Importada da planilha Excel' + (cor ? ` (cor ${cor})` : ' (sem cor)') }];
+    d.historico = [{ quando: agora, usuario: 'Importação', texto: 'Importada da planilha Excel' + (cor ? ` (cor ${cor})` : ' (sem cor)') + notaMun }];
 
     denuncias.push(d);
     resumo.porStatus[d.status] = (resumo.porStatus[d.status] || 0) + 1;

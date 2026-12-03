@@ -18,4 +18,7 @@ contextBridge.exposeInMainWorld('api', {
   fazerBackup: chamar('fazerBackup'),
   abrirPasta: chamar('abrirPasta'),
   abrirLink: chamar('abrirLink'),
+  aplicarLote: chamar('aplicarLote'),
+  lerPadronizacao: chamar('lerPadronizacao'),
+  ignorarPadronizacao: chamar('ignorarPadronizacao'),
 });
