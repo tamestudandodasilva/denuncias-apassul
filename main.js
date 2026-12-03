@@ -180,11 +180,29 @@ function migrarDados(b) {
     b.migracoes.orgaosBlocos = true;
     mudou = true;
   }
+  if (!b.migracoes.andamentoRetirado) {
+    const agora = new Date().toISOString();
+    for (const d of b.denuncias || []) {
+      const movido = Modelo.retirarAndamento(d);
+      if (movido) {
+        d.historico = d.historico || [];
+        d.historico.push({ quando: agora, usuario: 'Sistema', texto: `Bloco “Andamento” retirado da ficha; passado para Observações gerais: ${movido}` });
+      }
+    }
+    b.migracoes.andamentoRetirado = true;
+    mudou = true;
+  }
+  if (!b.cadastros) {
+    b.cadastros = Modelo.cadastrosPadrao();
+    mudou = true;
+  }
+  if (Modelo.completarCadastros(b.cadastros, b.denuncias)) mudou = true;
+  Modelo.definirCadastros(b.cadastros);
   return mudou;
 }
 
 function bancoNovo() {
-  return { versao: 2, criadoEm: new Date().toISOString(), denuncias: [], usuarios: [], migracoes: { cpfSeparado: true, orgaos: true, parceirosLista: true, orgaosBlocos: true } };
+  return { versao: 2, criadoEm: new Date().toISOString(), denuncias: [], usuarios: [], migracoes: { cpfSeparado: true, orgaos: true, parceirosLista: true, orgaosBlocos: true, andamentoRetirado: true }, cadastros: Modelo.cadastrosPadrao() };
 }
 
 function iniciarSessao(u) {
@@ -385,6 +403,85 @@ ipcMain.handle('salvar', resposta((d) => {
   return reg;
 }));
 
+// ---------- cadastro de órgãos e parceiros ----------
+const TIPOS_CADASTRO = { orgaos: 'órgão', parceiros: 'parceiro' };
+
+function cadastrosAbertos() {
+  const b = banco.banco;
+  if (!b.cadastros) { b.cadastros = Modelo.cadastrosPadrao(); Modelo.completarCadastros(b.cadastros, b.denuncias); }
+  return b.cadastros;
+}
+
+function conferirTipo(tipo) {
+  if (!TIPOS_CADASTRO[tipo]) throw new Error('Tipo de cadastro desconhecido.');
+}
+
+ipcMain.handle('listarCadastros', resposta(() => {
+  exigirAberto();
+  return cadastrosAbertos();
+}));
+
+ipcMain.handle('salvarCadastro', resposta((tipo, item) => {
+  exigirAdmin();
+  conferirTipo(tipo);
+  const cad = cadastrosAbertos();
+  const lista = cad[tipo];
+  const um = TIPOS_CADASTRO[tipo];
+  const nome = String(item.nome || '').replace(/\s+/g, ' ').trim();
+  if (!nome) throw new Error(`Informe o nome do ${um}.`);
+  if (nome.length > 40) throw new Error('Use um nome curto (até 40 letras). O nome completo vai no campo próprio.');
+  if (/[|:]/.test(nome)) throw new Error('O nome não pode ter os sinais | ou :');
+  const repetido = lista.find((x) => x.id !== item.id && Modelo.chaveNome(x.nome) === Modelo.chaveNome(nome));
+  if (repetido) throw new Error(`Já existe o ${um} “${repetido.nome}”.`);
+  const limpo = {};
+  for (const k of Modelo.CAMPOS_CADASTRO) limpo[k] = String(item[k] || '').trim().slice(0, 2000);
+  limpo.nome = nome;
+  const agora = new Date().toISOString();
+  let reg;
+  if (item.id) {
+    reg = lista.find((x) => x.id === item.id);
+    if (!reg) throw new Error(`${um} não encontrado.`);
+    if (reg.nome !== nome) {
+      // renomear: troca o nome em todas as denúncias que o usam
+      banco.backup('antes-renomear');
+      const chave = Modelo.CHAVE_BLOCO[tipo];
+      for (const d of banco.banco.denuncias) {
+        const blocos = (d[tipo] || []).filter((x) => x[chave] === reg.nome);
+        if (!blocos.length) continue;
+        blocos.forEach((x) => { x[chave] = nome; });
+        d.historico = d.historico || [];
+        d.historico.push({ quando: agora, usuario: quem(), texto: `${um === 'órgão' ? 'Órgão' : 'Parceiro'} renomeado no cadastro: “${reg.nome}” → “${nome}”` });
+      }
+    }
+    Object.assign(reg, limpo);
+    if (typeof item.ativo === 'boolean') reg.ativo = item.ativo;
+  } else {
+    reg = { ...Modelo.novoCadastro(), ...limpo, id: tipo[0] + '-' + crypto.randomBytes(5).toString('hex'), ativo: true, criadoEm: agora, criadoPor: quem() };
+    lista.push(reg);
+  }
+  reg.alteradoEm = agora;
+  reg.alteradoPor = quem();
+  Modelo.definirCadastros(cad);
+  banco.gravar();
+  return cad;
+}));
+
+ipcMain.handle('excluirCadastro', resposta((tipo, id) => {
+  exigirAdmin();
+  conferirTipo(tipo);
+  const cad = cadastrosAbertos();
+  const i = cad[tipo].findIndex((x) => x.id === id);
+  if (i < 0) throw new Error('Não encontrado.');
+  const nome = cad[tipo][i].nome;
+  const chave = Modelo.CHAVE_BLOCO[tipo];
+  const usos = banco.banco.denuncias.filter((d) => (d[tipo] || []).some((x) => x[chave] === nome)).length;
+  if (usos) throw new Error(`“${nome}” aparece em ${usos} denúncia(s) e não pode ser excluído. Use “Desativar”: ele some da lista para novas denúncias e continua nas antigas.`);
+  cad[tipo].splice(i, 1);
+  Modelo.definirCadastros(cad);
+  banco.gravar();
+  return cad;
+}));
+
 ipcMain.handle('excluir', resposta((id) => {
   exigirAdmin();
   const lista = banco.banco.denuncias;
@@ -472,6 +569,8 @@ ipcMain.handle('importarPlanilha', resposta(async (arquivo, senha, modo) => {
     }
     resumo.acrescentadas = n;
   }
+  Modelo.completarCadastros(cadastrosAbertos(), banco.banco.denuncias);
+  Modelo.definirCadastros(banco.banco.cadastros);
   banco.gravar();
   return { resumo };
 }));
@@ -517,6 +616,8 @@ ipcMain.handle('restaurarBackup', resposta((arquivo, credenciais) => {
   b.excluidas = copia.excluidas || [];
   b.padronizacao = copia.padronizacao || { ignorados: [] };
   b.restauradoEm = { quando: new Date().toISOString(), arquivo: path.basename(arquivo), por: quem() };
+  Modelo.completarCadastros(cadastrosAbertos(), b.denuncias); // a lista atual continua; nomes da cópia entram nela
+  Modelo.definirCadastros(b.cadastros);
   banco.gravar();
   return { total: b.denuncias.length };
 }));

@@ -432,3 +432,15 @@ select.entrada, .campo select { cursor: pointer; }
 .aviso-atualizacao small { display: block; font-size: 11px; opacity: .85; }
 @keyframes surgir-lado { from { opacity: 0; transform: translateY(6px); } }
 .notas-versao { white-space: pre-wrap; background: #f7f9f8; border: 1px solid var(--borda); border-radius: 8px; padding: 10px 12px; max-height: 200px; overflow: auto; font-size: 13px; color: var(--texto); }
+
+/* ---------- órgãos e parceiros (cadastro) ---------- */
+.lista-cadastro { list-style: none; margin: 0; padding: 0; }
+.lista-cadastro li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--borda); }
+.lista-cadastro li:last-child { border-bottom: 0; }
+.lista-cadastro .cad-texto { flex: 1; min-width: 0; display: grid; gap: 3px; font-size: 13px; }
+.lista-cadastro .cad-nome { font-size: 14px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.lista-cadastro .cad-completo { color: var(--texto); }
+.lista-cadastro .cad-obs { white-space: pre-wrap; }
+.lista-cadastro li.inativo .cad-texto { opacity: .6; }
+.lista-cadastro .acoes-linha { flex-shrink: 0; }
+h3 small a { color: var(--marca); font-weight: 600; }

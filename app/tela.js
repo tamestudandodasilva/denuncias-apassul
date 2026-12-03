@@ -98,8 +98,13 @@ async function chamar(nome, ...args) {
   return r.valor;
 }
 
+let cadastros = { orgaos: [], parceiros: [] };
+const ativosDe = (tipo) => cadastros[tipo].filter((x) => x.ativo).map((x) => x.nome);
+
 async function carregar() {
   denuncias = await chamar('listar');
+  cadastros = await chamar('listarCadastros');
+  M.definirCadastros(cadastros);
   padronizacao = await chamar('lerPadronizacao');
   ligacoesIdx = null;
   $('#nav-total').textContent = denuncias.length;
@@ -463,6 +468,7 @@ async function ir(tela, param) {
   else if (tela === 'config') telaConfig(p);
   else if (tela === 'padronizar') telaPadronizar(p, param);
   else if (tela === 'usuarios') telaUsuarios(p);
+  else if (tela === 'cadastros') telaCadastros(p);
 }
 $$('#nav button').forEach((b) => b.addEventListener('click', () => ir(b.dataset.tela)));
 
@@ -570,8 +576,8 @@ function protocolosCitados(txt) {
 function textoBusca(d) {
   if (!d._busca) {
     d._busca = norm([
-      d.protocolo, d.ano, d.formaRecebimento, d.vinculos, culturasDe(d).join(' '), d.status, d.etapa, d.investigacaoPrivada,
-      d.proximaAcao, parceirosDe(d).map((x) => Object.values(x).join(' ')).join(' '), orgaosDe(d).map((x) => Object.values(x).join(' ')).join(' '), d.operacao, Object.values(d.denunciado).join(' '),
+      d.protocolo, d.ano, d.formaRecebimento, d.vinculos, culturasDe(d).join(' '), d.status,
+      parceirosDe(d).map((x) => Object.values(x).join(' ')).join(' '), orgaosDe(d).map((x) => Object.values(x).join(' ')).join(' '), d.operacao, Object.values(d.denunciado).join(' '),
       d.cultivar, d.codigoDenunciante, d.observacoes,
     ].join(' '));
   }
@@ -594,7 +600,6 @@ function filtrar() {
     if (filtros.municipio && !municipiosDe(d).some((m) => m.chave === filtros.municipio)) return false;
     if (filtros.especial === 'conferir' && !(d.conferir || d.status === 'A CLASSIFICAR')) return false;
     if (filtros.especial === 'abertas' && !M.STATUS_ABERTOS.includes(d.status)) return false;
-    if (filtros.especial === 'acoes' && !(d.dataProximaAcao && d.dataProximaAcao <= hoje && M.STATUS_ABERTOS.includes(d.status))) return false;
     if (filtros.especial === 'semretorno' && !semRetorno(d)) return false;
     if (filtros.especial === 'incompletas' && M.checklist(d).every((c) => c.ok)) return false;
     if (termos.length) {
@@ -667,8 +672,6 @@ function telaPainel(p) {
   })).slice(0, 10);
 
   const hoje = hojeISO();
-  const acoes = denuncias.filter((d) => d.dataProximaAcao && M.STATUS_ABERTOS.includes(d.status))
-    .sort((a, b) => a.dataProximaAcao.localeCompare(b.dataProximaAcao)).slice(0, 8);
   const semRet = denuncias.filter((d) => semRetorno(d)).sort((a, b) => (dataEnvio(a) || a.dataRecebimento || '').localeCompare(dataEnvio(b) || b.dataRecebimento || ''));
   const grupos = indiceLigacoes().grupos.slice(0, 12);
 
@@ -696,13 +699,8 @@ function telaPainel(p) {
       <section class="cartao c4"><h3>Como a denúncia chegou</h3><div class="corpo">${barras(porForma, { onde: 'forma' })}</div></section>
       <section class="cartao c4"><h3>Órgãos acionados</h3><div class="corpo">${barras(porOrgao, { onde: 'orgao' })}</div></section>
 
-      <section class="cartao c4"><h3>Municípios com mais denúncias <small>top 10</small></h3><div class="corpo">${barras(porMun, { onde: 'municipio', rotulo: (k) => esc(nomesMun.get(k) || k), dica: (k, v) => `${nomesMun.get(k) || k}: ${v}` })}</div></section>
-      <section class="cartao c4"><h3>Próximas ações agendadas</h3><div class="corpo">
-        ${acoes.length ? `<ul class="lista-simples">${acoes.map((d) => `<li data-abrir="${d.id}"><span class="prot">${esc(d.protocolo)}</span><span class="desc" title="${esc(d.proximaAcao)}">${esc(d.proximaAcao || nomeDe(d))}</span>
-          <span class="marcador ${d.dataProximaAcao < hoje ? 'perigo' : d.dataProximaAcao === hoje ? 'aviso' : ''}">${d.dataProximaAcao < hoje ? 'atrasada · ' : ''}${dataBR(d.dataProximaAcao)}</span></li>`).join('')}</ul>`
-        : '<div class="vazio">Nenhuma ação com data marcada.<br>Use o campo “Data da próxima ação” na ficha para receber lembretes aqui.</div>'}
-      </div></section>
-      <section class="cartao c4"><h3>Enviadas sem retorno há +90 dias <small>${semRet.length}</small></h3><div class="corpo">
+      <section class="cartao c6"><h3>Municípios com mais denúncias <small>top 10</small></h3><div class="corpo">${barras(porMun, { onde: 'municipio', rotulo: (k) => esc(nomesMun.get(k) || k), dica: (k, v) => `${nomesMun.get(k) || k}: ${v}` })}</div></section>
+      <section class="cartao c6"><h3>Enviadas sem retorno há +90 dias <small>${semRet.length}</small></h3><div class="corpo">
         ${semRet.length ? `<ul class="lista-simples">${semRet.slice(0, 8).map((d) => `<li data-abrir="${d.id}"><span class="prot">${esc(d.protocolo)}</span><span class="desc">${esc(nomeDe(d))}</span><span class="lado">${diasEntre(dataEnvio(d) || d.dataRecebimento)} dias</span></li>`).join('')}</ul>
           ${semRet.length > 8 ? `<button class="btn pequeno" data-ir='{"especial":"semretorno"}' style="margin-top:8px">Ver todas</button>` : ''}`
         : '<div class="vazio">Nenhuma pendência de retorno.</div>'}
@@ -746,7 +744,6 @@ const COLUNAS_LISTA = [
   { campo: 'municipio', rotulo: 'Município', valor: (d) => norm(municipiosDe(d).map((m) => m.nome).join(' ')) },
   { campo: 'culturas', rotulo: 'Culturas', valor: (d) => culturasDe(d).join(',') },
   { campo: 'orgao', rotulo: 'Encaminhada a', valor: (d) => norm(nomesOrgaos(d).join(' ')) },
-  { campo: 'acao', rotulo: 'Próxima ação', valor: (d) => d.dataProximaAcao || (d.proximaAcao ? '9' : '') },
 ];
 
 function telaLista(p) {
@@ -768,7 +765,7 @@ function telaLista(p) {
       <select class="entrada" id="f-municipio"><option value="">Todos os municípios</option>${muns.map(([k, n]) => opt(k, n, filtros.municipio)).join('')}</select>
       <select class="entrada" id="f-especial">
         <option value="">Sem filtro especial</option>
-        ${opt('abertas', 'Em aberto', filtros.especial)}${opt('acoes', 'Ação vencida', filtros.especial)}${opt('semretorno', 'Sem retorno +90 dias', filtros.especial)}
+        ${opt('abertas', 'Em aberto', filtros.especial)}${opt('semretorno', 'Sem retorno +90 dias', filtros.especial)}
         ${opt('incompletas', 'Faltam informações', filtros.especial)}${opt('conferir', 'A classificar / conferir', filtros.especial)}
       </select>
       <button class="btn" id="f-limpar">Limpar</button>
@@ -831,7 +828,6 @@ function desenharTabela() {
   const hoje = hojeISO();
   $('#corpo-tabela').innerHTML = lista.map((d) => {
     const cult = culturasDe(d);
-    const acaoVencida = d.dataProximaAcao && d.dataProximaAcao <= hoje && M.STATUS_ABERTOS.includes(d.status);
     return `<tr data-id="${d.id}">
       <td><div class="prot">${esc(d.protocolo)}</div><div class="fraco">nº ${d.numero ?? ''}</div></td>
       <td style="white-space:nowrap">${dataBR(d.dataRecebimento) || '<span class="fraco">—</span>'}<div class="fraco">${esc(d.formaRecebimento)}</div></td>
@@ -840,7 +836,6 @@ function desenharTabela() {
       <td>${esc(d.denunciado.municipio)}${d.denunciado.localidade ? `<div class="fraco">${esc(d.denunciado.localidade)}</div>` : ''}${d.denunciado.municipio && !municipioPadronizado(d) ? '<div><span class="marcador aviso" title="Não está na lista oficial. Use a tela Padronizar.">sem padrão</span></div>' : ''}</td>
       <td>${cult.map((c) => `<span class="marcador">${esc(c)}</span>`).join(' ')}</td>
       <td class="quebra">${esc(nomesOrgaos(d).join(', '))}${d.operacao ? `<div class="fraco quebra">${esc(d.operacao)}</div>` : ''}${parceirosDe(d).length ? `<div class="fraco quebra">Parceiros: ${esc(parceirosDe(d).map((x) => x.parceiro || '?').join(', '))}</div>` : ''}</td>
-      <td class="quebra">${d.dataProximaAcao ? `<span class="marcador ${acaoVencida ? 'perigo' : ''}">${dataBR(d.dataProximaAcao)}</span> ` : ''}<span class="fraco">${esc(d.proximaAcao)}</span></td>
     </tr>`;
   }).join('') || `<tr><td colspan="${COLUNAS_LISTA.length}"><div class="vazio">Nenhuma denúncia encontrada com esses filtros.</div></td></tr>`;
   $('#rodape-tabela').textContent = `${lista.length} de ${denuncias.length} denúncias · clique no cabeçalho para ordenar · Ctrl+clique nas situações para combinar várias`;
@@ -872,7 +867,6 @@ function fontesSugestoes() {
     formas: fonteDeValores([...M.FORMAS, ...denuncias.map((x) => x.formaRecebimento)]),
     outras: fonteDeValores(denuncias.map((x) => x.culturas.outras).filter((x) => x && x !== 'Outras')),
     empresas: fonteDeValores(denuncias.map((x) => x.denunciado.empresa)),
-    acoes: fonteDeValores(['Investigar', 'Contatar potencial vendedor em fevereiro', 'Contatar potencial vendedor em julho', 'Cobrar MAPA', 'Encaminhar SEAPI', 'Revisitar', 'Definir melhor endereçamento', 'Verificar com o denunciante', ...curtos(denuncias.map((x) => x.proximaAcao))]),
     resumos: fonteDeValores([...M.RESUMOS_RETORNO, ...denuncias.flatMap((x) => [...orgaosDe(x), ...parceirosDe(x)].map((y) => y.resumo))]),
     operacoes: fonteDeValores([...M.OPERACOES, ...denuncias.flatMap((x) => String(x.operacao || '').split('|'))]),
   };
@@ -969,25 +963,18 @@ function telaFicha(p, existente) {
         <label class="campo"><span>Rede social / links</span><textarea data-c="denunciado.redeSocial" rows="2">${esc(d.denunciado.redeSocial)}</textarea><span class="dica" id="links-rede"></span></label>
       </div></section>
 
-      <section class="cartao"><h3>3 · Andamento</h3><div class="corpo grade g3">
-        ${campo('Próxima ação', 'proximaAcao', { classe: 'ocupa2', sugestoes: 'acoes', dica: 'O que precisa ser feito a seguir' })}
-        ${campo('Data da próxima ação', 'dataProximaAcao', { tipo: 'date', dica: 'Aparece no painel como lembrete' })}
-        ${campo('Investigação privada APASSUL', 'investigacaoPrivada', { classe: 'ocupa2', dica: 'Ex.: 2025 | soja' })}
-        ${campo('Etapa (opcional)', 'etapa', { tipo: 'select', opcoes: ['', ...M.ETAPAS] })}
-      </div></section>
-
-      <section class="cartao"><h3>4 · Parceiros fiscalizadores <small>${M.PARCEIROS.join(', ')}</small></h3><div class="corpo">
+      <section class="cartao"><h3>3 · Parceiros fiscalizadores <small>${esc(ativosDe('parceiros').join(', '))}${ehAdmin() ? ' · <a href="#" class="ir-cadastros">editar lista</a>' : ''}</small></h3><div class="corpo">
         <div id="lista-parceiros" class="lista-blocos"></div>
         <button class="btn" type="button" id="btn-add-parceiros">${ICONE.mais}Adicionar parceiro</button>
       </div></section>
 
-      <section class="cartao"><h3>5 · Órgãos fiscalizadores <small>${M.ORGAOS.join(', ')}</small></h3><div class="corpo">
+      <section class="cartao"><h3>4 · Órgãos fiscalizadores <small>${esc(ativosDe('orgaos').join(', '))}${ehAdmin() ? ' · <a href="#" class="ir-cadastros">editar lista</a>' : ''}</small></h3><div class="corpo">
         <div class="grade g3" style="margin-bottom:14px">${campo('Operação', 'operacao', { sugestoes: 'operacoes', dica: 'Ex.: Semente Segura III' })}</div>
         <div id="lista-orgaos" class="lista-blocos"></div>
         <button class="btn" type="button" id="btn-add-orgaos">${ICONE.mais}Adicionar órgão</button>
       </div></section>
 
-      <section class="cartao"><h3>6 · Observações gerais</h3><div class="corpo">
+      <section class="cartao"><h3>5 · Observações gerais</h3><div class="corpo">
         ${campo('', 'observacoes', { tipo: 'textarea', linhas: 5 })}
       </div></section>
 
@@ -1019,8 +1006,8 @@ function telaFicha(p, existente) {
   };
   // ---- órgãos e parceiros: um bloco para cada um ----
   const TIPOS_BLOCO = {
-    orgaos: { chave: 'orgao', nomes: M.ORGAOS, um: 'órgão', novo: M.novoOrgao, rotSit: 'Situação no órgão', rotProt: 'Protocolo no órgão', vazio: 'Nenhum órgão acionado nesta denúncia.' },
-    parceiros: { chave: 'parceiro', nomes: M.PARCEIROS, um: 'parceiro', novo: M.novoParceiro, rotSit: 'Situação no parceiro', rotProt: 'Protocolo do parceiro', vazio: 'Nenhum parceiro acionado nesta denúncia.' },
+    orgaos: { chave: 'orgao', nomes: ativosDe('orgaos'), um: 'órgão', novo: M.novoOrgao, rotSit: 'Situação no órgão', rotProt: 'Protocolo no órgão', vazio: 'Nenhum órgão acionado nesta denúncia.' },
+    parceiros: { chave: 'parceiro', nomes: ativosDe('parceiros'), um: 'parceiro', novo: M.novoParceiro, rotSit: 'Situação no parceiro', rotProt: 'Protocolo do parceiro', vazio: 'Nenhum parceiro acionado nesta denúncia.' },
   };
   const blocoHtml = (lista, t, x, i) => {
     const pre = `${lista}.${i}.`;
@@ -1063,6 +1050,7 @@ function telaFicha(p, existente) {
     $$('.sel-bloco', caixa).forEach((sel) => sel.addEventListener('change', () => atualizarBotaoBloco(lista)));
     atualizarBotaoBloco(lista);
   };
+  $$('.ir-cadastros', p).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); ir('cadastros'); }));
   if (!Array.isArray(ficha.d.parceiros)) ficha.d.parceiros = M.converterParceiros(ficha.d.parceiros);
   if (!Array.isArray(ficha.d.orgaos)) { Object.assign(ficha.d, M.converterOrgaos(ficha.d.orgao)); delete ficha.d.orgao; }
   for (const lista of Object.keys(TIPOS_BLOCO)) {
@@ -1467,6 +1455,115 @@ function senhaProvisoria() {
   const letras = 'abcdefghjkmnpqrstuvwxyz', nums = '23456789';
   const r = crypto.getRandomValues(new Uint8Array(8));
   return [...r.slice(0, 4)].map((x) => letras[x % letras.length]).join('') + '-' + [...r.slice(4)].map((x) => nums[x % nums.length]).join('');
+}
+
+// =====================================================================
+//  ÓRGÃOS E PARCEIROS (cadastro: nomes, contatos e tudo mais)
+// =====================================================================
+const INFO_CADASTRO = {
+  orgaos: { titulo: 'Órgãos fiscalizadores', um: 'órgão', Um: 'Órgão', ex: 'Ex.: MAPA', exCompleto: 'Ex.: Ministério da Agricultura e Pecuária' },
+  parceiros: { titulo: 'Parceiros fiscalizadores', um: 'parceiro', Um: 'Parceiro', ex: 'Ex.: Abrasem', exCompleto: 'Nome completo da empresa ou entidade' },
+};
+const usosCadastro = (tipo, nome) => {
+  const chave = M.CHAVE_BLOCO[tipo];
+  return denuncias.filter((d) => (Array.isArray(d[tipo]) ? d[tipo] : []).some((x) => x[chave] === nome)).length;
+};
+const linkSeguro = (url) => {
+  const u = String(url || '').trim();
+  if (!u) return '';
+  return /^https?:\/\//i.test(u) ? u : 'https://' + u;
+};
+
+function telaCadastros(p) {
+  const admin = ehAdmin();
+  const cartao = (tipo) => {
+    const info = INFO_CADASTRO[tipo];
+    const itens = cadastros[tipo].slice().sort((a, b) => (b.ativo - a.ativo) || a.nome.localeCompare(b.nome, 'pt-BR'));
+    return `<section class="cartao c6"><h3>${info.titulo} <small>${itens.filter((x) => x.ativo).length} ativo(s)</small></h3><div class="corpo">
+      ${itens.length ? `<ul class="lista-cadastro">${itens.map((x) => {
+        const usos = usosCadastro(tipo, x.nome);
+        const contato = [x.contato, x.telefone, x.email].filter(Boolean).map(esc).join(' · ');
+        return `<li data-tipo="${tipo}" data-id="${esc(x.id)}" class="${x.ativo ? '' : 'inativo'}">
+          <div class="cad-texto">
+            <div class="cad-nome"><b>${esc(x.nome)}</b>${x.ativo ? '' : ' <span class="marcador perigo">Desativado</span>'} <span class="marcador" title="Denúncias em que aparece">${usos} denúncia(s)</span></div>
+            ${x.nomeCompleto ? `<div class="cad-completo">${esc(x.nomeCompleto)}</div>` : ''}
+            ${contato ? `<div class="fraco">${contato}</div>` : ''}
+            ${x.site ? `<div><a href="#" class="cad-site" data-url="${esc(linkSeguro(x.site))}">${esc(x.site)}</a></div>` : ''}
+            ${x.endereco ? `<div class="fraco quebra">${esc(x.endereco)}</div>` : ''}
+            ${x.observacao ? `<div class="fraco quebra cad-obs">${esc(x.observacao)}</div>` : ''}
+          </div>
+          ${admin ? `<div class="acoes-linha">
+            <button class="btn pequeno cad-editar">Editar</button>
+            <button class="btn pequeno cad-ativo">${x.ativo ? 'Desativar' : 'Reativar'}</button>
+            ${usos ? '' : '<button class="btn pequeno perigo cad-excluir">Excluir</button>'}
+          </div>` : ''}
+        </li>`;
+      }).join('')}</ul>` : `<div class="vazio">Nenhum ${info.um} cadastrado.</div>`}
+      ${admin ? `<button class="btn primario cad-novo" data-tipo="${tipo}" style="margin-top:12px">${ICONE.mais}Novo ${info.um}</button>` : ''}
+    </div></section>`;
+  };
+  p.innerHTML = cabecalho('Órgãos e parceiros', admin
+    ? 'Os nomes cadastrados aqui aparecem para escolher nos blocos da ficha. Desativado: some da lista para novas denúncias, mas continua nas antigas.'
+    : 'Contatos dos órgãos e parceiros fiscalizadores. Somente o administrador altera estas listas.') + `
+  <div class="conteudo"><div class="painel-grade">${cartao('orgaos')}${cartao('parceiros')}</div></div>`;
+
+  const depois = async (cad, msg) => {
+    cadastros = cad;
+    M.definirCadastros(cadastros);
+    denuncias = await chamar('listar'); // um nome trocado muda as denúncias também
+    ligacoesIdx = null;
+    avisar(msg);
+    telaCadastros(p);
+  };
+  const achar = (el) => {
+    const li = el.closest('li[data-id]');
+    return { tipo: li.dataset.tipo, item: cadastros[li.dataset.tipo].find((x) => x.id === li.dataset.id) };
+  };
+
+  $$('.cad-site', p).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); chamar('abrirLink', a.dataset.url).catch((err) => avisar(err.message, true)); }));
+  if (!admin) return;
+  $$('.cad-novo', p).forEach((b) => b.addEventListener('click', () => editarCadastro(b.dataset.tipo, null, depois)));
+  $$('.cad-editar', p).forEach((b) => b.addEventListener('click', () => { const { tipo, item } = achar(b); editarCadastro(tipo, item, depois); }));
+  $$('.cad-ativo', p).forEach((b) => b.addEventListener('click', async () => {
+    const { tipo, item } = achar(b);
+    const info = INFO_CADASTRO[tipo];
+    if (item.ativo && !(await confirmar(`Desativar ${item.nome}?`, `Deixa de aparecer na lista ao adicionar um ${info.um} na ficha. As denúncias que já têm ${item.nome} não mudam. Dá para reativar depois.`, 'Desativar', true))) return;
+    try { await depois(await chamar('salvarCadastro', tipo, { ...item, ativo: !item.ativo }), item.ativo ? `${item.nome} desativado.` : `${item.nome} reativado.`); } catch (err) { avisar(err.message, true); }
+  }));
+  $$('.cad-excluir', p).forEach((b) => b.addEventListener('click', async () => {
+    const { tipo, item } = achar(b);
+    if (!(await confirmar(`Excluir ${item.nome}?`, 'Ele não aparece em nenhuma denúncia. Os dados de contato cadastrados serão apagados.', 'Excluir', true))) return;
+    try { await depois(await chamar('excluirCadastro', tipo, item.id), `${item.nome} excluído.`); } catch (err) { avisar(err.message, true); }
+  }));
+}
+
+async function editarCadastro(tipo, item, depois) {
+  const info = INFO_CADASTRO[tipo];
+  const x = item || M.novoCadastro('');
+  const usos = item ? usosCadastro(tipo, item.nome) : 0;
+  const c = (rotulo, nome, extra = {}) => extra.area
+    ? `<label class="campo ${extra.classe || ''}"><span>${rotulo}</span><textarea name="${nome}" rows="2" class="entrada">${esc(x[nome])}</textarea>${extra.dica ? `<span class="dica">${extra.dica}</span>` : ''}</label>`
+    : `<label class="campo ${extra.classe || ''}"><span>${rotulo}</span><input name="${nome}" class="entrada" value="${esc(x[nome])}" ${extra.attrs || ''} placeholder="${esc(extra.ph || '')}">${extra.dica ? `<span class="dica">${extra.dica}</span>` : ''}</label>`;
+  let salvo = null;
+  const r = await dialogo({
+    titulo: item ? `Editar ${item.nome}` : `Novo ${info.um}`,
+    largura: 640,
+    html: `<div class="grade g2">
+      ${c('Nome (como aparece na ficha)', 'nome', { ph: info.ex, attrs: 'maxlength="40"', dica: usos ? `Se mudar, o nome é trocado nas ${usos} denúncia(s) que usam ${esc(item.nome)}.` : 'Curto: sigla ou nome conhecido' })}
+      ${c('Nome completo', 'nomeCompleto', { ph: info.exCompleto })}
+      ${c('Pessoa de contato', 'contato')}
+      ${c('Telefone', 'telefone', { attrs: 'inputmode="tel"' })}
+      ${c('E-mail', 'email', { attrs: 'type="email"' })}
+      ${c('Site', 'site', { ph: 'www.exemplo.gov.br' })}
+      ${c('Endereço', 'endereco', { area: true, classe: 'ocupa2' })}
+      ${c('Observação', 'observacao', { area: true, classe: 'ocupa2', dica: 'Ex.: como enviar a denúncia, prazos, quem procurar' })}
+    </div>`,
+    botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: item ? 'Salvar' : `Cadastrar ${info.um}`, valor: true, classe: 'primario' }],
+    validar: async (campos) => {
+      try { salvo = await chamar('salvarCadastro', tipo, { ...x, ...campos, id: x.id }); return ''; } catch (err) { return err.message; }
+    },
+  });
+  if (r.valor && salvo) await depois(salvo, item ? 'Cadastro atualizado.' : `${info.Um} cadastrado.`);
 }
 
 async function telaUsuarios(p) {

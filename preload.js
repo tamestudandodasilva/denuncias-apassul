@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld('api', {
   trocarSenha: chamar('trocarSenha'),
   // usuários (administrador)
   listarUsuarios: chamar('listarUsuarios'),
+  listarCadastros: chamar('listarCadastros'),
+  salvarCadastro: chamar('salvarCadastro'),
+  excluirCadastro: chamar('excluirCadastro'),
   criarUsuario: chamar('criarUsuario'),
   alterarUsuario: chamar('alterarUsuario'),
   redefinirSenha: chamar('redefinirSenha'),

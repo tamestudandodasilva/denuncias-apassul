@@ -255,6 +255,7 @@ async function importarPlanilha(buffer, senha) {
     d.cultivar = t(C.cultivar);
     d.codigoDenunciante = t(C.denunciante);
     d.observacoes = t(C.obs);
+    Modelo.retirarAndamento(d); // a ficha não tem mais o bloco "Andamento"
 
     // Situação a partir da cor do protocolo
     const cor = chaveCor(row.getCell(C.protocolo > 0 ? C.protocolo : 1).fill);

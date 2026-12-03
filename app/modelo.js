@@ -34,9 +34,13 @@
     { id: 'arroz', nome: 'Arroz' },
   ];
 
-  const ORGAOS = ['MAPA', 'SEAPI', 'DRACO', 'DICRAB', 'CIDASC'];
+  // Listas iniciais. Depois o administrador mantém as listas na tela "Órgãos e parceiros"
+  // (ficam no banco, em "cadastros"); ORGAOS e PARCEIROS passam a refletir esse cadastro.
+  const ORGAOS_PADRAO = ['MAPA', 'SEAPI', 'DRACO', 'DICRAB', 'CIDASC'];
+  const PARCEIROS_PADRAO = ['Abrasem', 'CLB', 'GDM', 'Bayer', 'Biotrigo', 'Croplife'];
+  const ORGAOS = [...ORGAOS_PADRAO];
+  const PARCEIROS = [...PARCEIROS_PADRAO];
   const OPERACOES = ['Semente Segura II', 'Semente Segura III'];
-  const PARCEIROS = ['Abrasem', 'CLB', 'GDM', 'Bayer', 'Biotrigo', 'Croplife'];
   const SITUACAO_ORGAO = ['AGUARDANDO FISCALIZAÇÃO', 'FISCALIZADA', 'NÃO FISCALIZADA'];
   const RESUMOS_RETORNO = [
     'Sem irregularidade', 'Auto de Infração', 'Auto de Infração | Suspensão', 'Termo de Fiscalização e Prazo',
@@ -54,12 +58,8 @@
       formaRecebimento: '',
       culturas: { soja: false, forrageiraInverno: false, forrageiraVerao: false, trigo: false, arroz: false, outras: '' },
       status: 'NÃO ENVIADA',
-      etapa: '',
       conferir: false,
       corOriginal: '',
-      investigacaoPrivada: '',
-      proximaAcao: '',
-      dataProximaAcao: '',
       parceiros: [], // [{ parceiro, protocolo, datasEnvio, situacao, dataRetorno, resumo, retorno, volume, observacao }]
       orgaos: [], // [{ orgao, protocolo, datasEnvio, situacao, dataRetorno, resumo, retorno, volume, observacao }]
       operacao: '', // ex.: Semente Segura III
@@ -334,10 +334,68 @@
     ];
   }
 
+  // ---------- cadastro de órgãos e parceiros ----------
+  const CAMPOS_CADASTRO = ['nome', 'nomeCompleto', 'contato', 'telefone', 'email', 'site', 'endereco', 'observacao'];
+  const CHAVE_BLOCO = { orgaos: 'orgao', parceiros: 'parceiro' };
+  const chaveNome = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+
+  function novoCadastro(nome = '') {
+    const c = { id: '', ativo: true };
+    for (const k of CAMPOS_CADASTRO) c[k] = '';
+    c.nome = String(nome).trim();
+    return c;
+  }
+
+  function cadastrosPadrao() {
+    const lista = (tipo, nomes) => nomes.map((n) => ({ ...novoCadastro(n), id: tipo[0] + '-' + chaveNome(n).replace(/[^a-z0-9]+/g, '') }));
+    return { orgaos: lista('orgaos', ORGAOS_PADRAO), parceiros: lista('parceiros', PARCEIROS_PADRAO) };
+  }
+
+  // Põe no cadastro os nomes usados nas denúncias que ainda não estão nele. Devolve quantos entraram.
+  function completarCadastros(cad, denuncias) {
+    let n = 0;
+    for (const tipo of Object.keys(CHAVE_BLOCO)) {
+      const conhecidos = new Set(cad[tipo].map((x) => chaveNome(x.nome)));
+      for (const d of denuncias || []) {
+        for (const b of Array.isArray(d[tipo]) ? d[tipo] : []) {
+          const nome = String(b[CHAVE_BLOCO[tipo]] || '').trim();
+          if (!nome || conhecidos.has(chaveNome(nome))) continue;
+          conhecidos.add(chaveNome(nome));
+          cad[tipo].push({ ...novoCadastro(nome), id: tipo[0] + '-' + Date.now().toString(36) + n });
+          n++;
+        }
+      }
+    }
+    return n;
+  }
+
+  // Faz ORGAOS e PARCEIROS refletirem o cadastro (todos os nomes, ativos ou não)
+  function definirCadastros(cad) {
+    if (!cad) return;
+    ORGAOS.splice(0, ORGAOS.length, ...cad.orgaos.map((x) => x.nome));
+    PARCEIROS.splice(0, PARCEIROS.length, ...cad.parceiros.map((x) => x.nome));
+  }
+
+  // O bloco "Andamento" saiu da ficha: o que estava nele vai para as Observações gerais.
+  // Devolve o texto movido ('' se não havia nada).
+  function retirarAndamento(d) {
+    const partes = [];
+    const v = (k) => String(d[k] || '').trim();
+    if (v('investigacaoPrivada')) partes.push(`Investigação privada APASSUL: ${v('investigacaoPrivada')}`);
+    if (v('proximaAcao')) partes.push(`Próxima ação: ${v('proximaAcao')}`);
+    if (v('dataProximaAcao')) partes.push(`Data da próxima ação: ${v('dataProximaAcao').split('-').reverse().join('/')}`);
+    if (v('etapa')) partes.push(`Etapa: ${v('etapa')}`);
+    for (const k of ['investigacaoPrivada', 'proximaAcao', 'dataProximaAcao', 'etapa']) delete d[k];
+    if (!partes.length) return '';
+    d.observacoes = [String(d.observacoes || '').trim(), ...partes].filter(Boolean).join('\n');
+    return partes.join('; ');
+  }
+
   const api = {
     STATUS, STATUS_ABERTOS, ETAPAS, FORMAS, CULTURAS, ORGAOS, OPERACOES, PARCEIROS, SITUACAO_ORGAO, RESUMOS_RETORNO,
     novaDenuncia, chaveProtocolo, proximoProtocolo, proximoNumero, lerCoordenadas, soDigitos, checklist,
     lerOrgaos, arrumarOrgaos, novoOrgao, converterOrgaos, separarPorRotulo, novoParceiro, converterParceiros, formatarCPF, formatarCNPJ, cpfValido, cnpjValido, separarDocumentos, moverDocumentos,
+    ORGAOS_PADRAO, PARCEIROS_PADRAO, CAMPOS_CADASTRO, CHAVE_BLOCO, chaveNome, novoCadastro, cadastrosPadrao, completarCadastros, definirCadastros, retirarAndamento,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else raiz.Modelo = api;
