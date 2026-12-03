@@ -19,7 +19,8 @@ npm run montar:windows
 ## Publicar uma versão nova
 
 1. Suba a versão em `package.json` e escreva o bloco `NOVIDADES DA VERSÃO x.y` no `LEIA-ME.txt`.
-2. Envie uma etiqueta igual à versão: `git tag v1.2.1 && git push origin v1.2.1`.
+2. Junte no `main`. Se a versão do `package.json` ainda não foi publicada, a publicação roda sozinha
+   (enviar a etiqueta `v1.2.1` também dispara).
 3. A automação `.github/workflows/publicar.yml` monta o zip para Windows e publica em
    [protocolo-denuncias-versoes](https://github.com/tamestudandodasilva/protocolo-denuncias-versoes)
    (repositório **público só com os instaladores**). Os programas instalados encontram a versão

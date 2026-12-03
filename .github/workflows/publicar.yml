@@ -1,10 +1,12 @@
-# Publica uma versão nova do programa quando uma etiqueta "v1.2.3" é enviada.
+# Publica uma versão nova do programa quando o main recebe uma versão (package.json) ainda não
+# publicada, ou quando uma etiqueta "v1.2.3" é enviada.
 # Monta o zip para Windows e publica no repositório PÚBLICO de versões
 # (só o programa; nenhum dado de denúncia passa por aqui).
 name: Publicar versão
 
 on:
   push:
+    branches: [main]
     tags: ['v*.*.*']
   workflow_dispatch:
 
@@ -34,18 +36,31 @@ jobs:
             exit 1
           fi
 
+      - name: Já publicada?
+        env:
+          GH_TOKEN: ${{ secrets.TOKEN_PUBLICAR_VERSOES }}
+        run: |
+          if gh release view "v${VERSAO}" -R "$REPO_VERSOES" >/dev/null 2>&1; then
+            echo "A versão ${VERSAO} já está publicada; nada a fazer."
+            echo "JA_PUBLICADA=1" >> "$GITHUB_ENV"
+          fi
+
       - name: Instalar dependências
+        if: env.JA_PUBLICADA != '1'
         run: npm ci --no-audit --no-fund
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
       - name: Montar o zip para Windows
+        if: env.JA_PUBLICADA != '1'
         run: npm run montar:windows
 
       - name: Notas da versão (do LEIA-ME)
+        if: env.JA_PUBLICADA != '1'
         run: node scripts/notas-da-versao.js > dist/notas.md
 
       - name: Publicar no repositório de versões
+        if: env.JA_PUBLICADA != '1'
         env:
           GH_TOKEN: ${{ secrets.TOKEN_PUBLICAR_VERSOES }}
         run: |
