@@ -1,0 +1,42 @@
+DENÚNCIAS APASSUL — Controle de protocolos de denúncias
+=======================================================
+
+COMO ABRIR
+1. Descompacte o arquivo .zip numa pasta fixa (ex.: C:\Denuncias APASSUL).
+   Não rode de dentro do .zip.
+2. Abra "Denuncias APASSUL.exe". Se quiser, clique com o botão direito
+   > Enviar para > Área de trabalho (criar atalho).
+3. Na primeira vez, o Windows pode mostrar "O Windows protegeu o computador"
+   (o programa não tem assinatura digital paga). Clique em "Mais informações"
+   > "Executar assim mesmo".
+
+PRIMEIRO USO
+1. Crie a senha do sistema (mínimo 6 caracteres). GUARDE ESTA SENHA:
+   os dados ficam criptografados e sem ela não há como recuperá-los.
+2. Em "Dados e backup" > "Escolher planilha…", selecione a planilha
+   00_Protocolo_Denúncias.xlsx e digite a senha do Excel.
+3. Confira o resumo e clique em "Importar".
+
+ONDE FICAM OS DADOS
+  Documentos\Denúncias APASSUL\denuncias.dat   (banco criptografado)
+  Documentos\Denúncias APASSUL\backups\        (cópia automática diária)
+Para levar para outro computador ou fazer cópia externa, copie a pasta
+"Denúncias APASSUL" inteira (as cópias usam a mesma senha).
+
+ATALHOS
+  Ctrl+N  nova denúncia        Ctrl+S  salvar a ficha
+  Ctrl+F  buscar               Ctrl+L  bloquear
+O sistema se bloqueia sozinho após 15 minutos sem uso.
+
+SITUAÇÕES (antiga legenda de cores)
+  NÃO ENVIADA ........... denúncia sem as informações básicas
+  INVESTIGAR ............ falta algo para enviar a denúncia
+  INVESTIGAÇÃO PRIVADA .. encaminhada para a investigação privada
+  VÁLIDA ................ denúncia pronta, só enviar
+  ENVIADA ............... aguardando retorno da fiscalização
+  FISCALIZADA ........... fiscalizada (com ou sem irregularidade)
+  NÃO FISCALIZADA ....... enviada, mas por algum motivo não fiscalizada
+  ARQUIVADO ............. sem potencial de encaminhamento
+  A CLASSIFICAR ......... veio da planilha sem cor; defina a situação
+
+O mapa usa o OpenStreetMap e precisa de internet; o resto funciona offline.

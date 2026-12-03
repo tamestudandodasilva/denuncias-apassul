@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Monta a versão portátil para Windows (64 bits): uma pasta com "Denuncias APASSUL.exe",
+# compactada em .zip. Pode ser rodado no Linux, macOS ou Windows (Git Bash).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+VERSAO_APP=$(node -p "require('./package.json').version")
+VERSAO_ELECTRON=$(node -p "require('./node_modules/electron/package.json').version")
+NOME_ZIP="electron-v${VERSAO_ELECTRON}-win32-x64.zip"
+mkdir -p .cache
+if [ ! -f ".cache/${NOME_ZIP}" ]; then
+  echo "Baixando Electron ${VERSAO_ELECTRON} para Windows..."
+  curl -L --fail --retry 3 -o ".cache/${NOME_ZIP}.parcial" \
+    "https://github.com/electron/electron/releases/download/v${VERSAO_ELECTRON}/${NOME_ZIP}"
+  mv ".cache/${NOME_ZIP}.parcial" ".cache/${NOME_ZIP}"
+fi
+
+# Confere a integridade do download com a soma publicada pelo próprio pacote electron
+ESPERADO=$(node -p "require('./node_modules/electron/checksums.json')['${NOME_ZIP}']")
+OBTIDO=$(node -e "const c=require('crypto'),f=require('fs');process.stdout.write(c.createHash('sha256').update(f.readFileSync('.cache/${NOME_ZIP}')).digest('hex'))")
+if [ "$ESPERADO" != "$OBTIDO" ]; then
+  echo "ERRO: soma SHA-256 do Electron não confere." >&2
+  exit 1
+fi
+
+rm -rf ./dist
+PASTA="dist/Denuncias APASSUL"
+mkdir -p "$PASTA"
+unzip -q ".cache/${NOME_ZIP}" -d "$PASTA"
+mv "$PASTA/electron.exe" "$PASTA/Denuncias APASSUL.exe"
+rm -f "$PASTA/resources/default_app.asar"
+
+APP="dist/app-temp"
+mkdir -p "$APP"
+cp main.js preload.js importador.js armazenamento.js exportador.js package.json package-lock.json "$APP/"
+cp -r app "$APP/app"
+(cd "$APP" && npm ci --omit=dev --no-audit --no-fund --loglevel=error && rm -f package-lock.json)
+# Um único arquivo app.asar abre mais rápido no Windows do que milhares de arquivos soltos
+npx --no-install asar pack "$APP" "$PASTA/resources/app.asar"
+rm -rf ./dist/app-temp
+
+node scripts/ajustar-exe.js "$PASTA/Denuncias APASSUL.exe" build/icone.ico "$VERSAO_APP"
+cp "LEIA-ME.txt" "$PASTA/LEIA-ME.txt"
+
+(cd dist && zip -qr -9 "Denuncias-APASSUL-Windows-v${VERSAO_APP}.zip" "Denuncias APASSUL")
+echo "Pronto: dist/Denuncias-APASSUL-Windows-v${VERSAO_APP}.zip"

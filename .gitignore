@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.cache/
+# Nunca versionar dados de denúncias
+*.xlsx
+*.xls
+*.dat
+*.json.dados

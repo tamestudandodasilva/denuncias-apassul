@@ -1,0 +1,23 @@
+{
+  "name": "denuncias-apassul",
+  "productName": "Denúncias APASSUL",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Controle de protocolos de denúncias (substitui a planilha 00_Protocolo_Denúncias.xlsx)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "montar:windows": "bash scripts/montar-windows.sh"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "leaflet": "^1.9.4",
+    "officecrypto-tool": "^0.0.19"
+  },
+  "devDependencies": {
+    "@electron/asar": "^4.3.4",
+    "electron": "45.6.1",
+    "resedit": "^1.7.2"
+  },
+  "author": "APASSUL"
+}

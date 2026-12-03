@@ -1,0 +1,32 @@
+# Denúncias APASSUL (desktop)
+
+Aplicativo de desktop (Electron) que substitui a planilha `00_Protocolo_Denúncias.xlsx`.
+Instruções para quem usa: [LEIA-ME.txt](LEIA-ME.txt).
+
+## Desenvolvimento
+
+```bash
+npm install
+npm start
+```
+
+Montar a versão portátil para Windows (gera `dist/Denuncias-APASSUL-Windows-v<versão>.zip`):
+
+```bash
+npm run montar:windows
+```
+
+## Estrutura
+
+| Arquivo | O que faz |
+|---|---|
+| `main.js` | Janela, canais IPC, salvar/excluir, importar/exportar |
+| `preload.js` | Ponte segura entre a tela e o processo principal |
+| `armazenamento.js` | Banco local criptografado (AES-256-GCM + scrypt) e backups diários |
+| `importador.js` | Lê a planilha antiga (com senha) e converte a cor do protocolo em situação |
+| `exportador.js` | Gera planilha Excel com as denúncias |
+| `app/modelo.js` | Situações, listas, protocolo automático, leitura de coordenadas, checklist |
+| `app/tela.js` | Telas: painel, lista, ficha, mapa, dados e backup |
+
+Os dados ficam em `Documentos/Denúncias APASSUL/` no computador de quem usa. Planilhas e
+arquivos `.dat` estão no `.gitignore`: **dados de denúncias nunca devem ir para o repositório**.
