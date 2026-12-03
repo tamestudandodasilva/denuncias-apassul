@@ -9,9 +9,11 @@ USUÁRIOS E SENHAS
   "Esqueci a senha" na tela de entrada + o CÓDIGO DE RECUPERAÇÃO impresso.
 
 COMO ATUALIZAR
-A partir da 1.2: automático (botão "Nova versão", ou "Dados e backup" >
-"Procurar atualização"). Para isso a pasta do programa precisa permitir
-gravação: use C:\Protocolo Denúncias (não use "Arquivos de Programas").
+Automático: quando aparecer "Nova versão" no canto inferior esquerdo (ou em
+"Dados e backup" > "Procurar atualização"), clique e confirme. O programa
+baixa a versão nova, guarda em %APPDATA%\Protocolo Denúncias\atualizacoes
+e abre de novo já atualizado. Se a versão nova não abrir, ele volta sozinho
+para a anterior. As denúncias não são tocadas.
 
 DA VERSÃO 1.0 OU 1.1 PARA A 1.2 (só desta vez, manual)
 1. Feche o programa.

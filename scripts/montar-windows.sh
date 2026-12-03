@@ -32,12 +32,16 @@ rm -f "$PASTA/resources/default_app.asar"
 
 APP="dist/app-temp"
 mkdir -p "$APP"
-cp main.js preload.js importador.js armazenamento.js exportador.js atualizador.js package.json package-lock.json "$APP/"
+cp inicio.js main.js preload.js importador.js armazenamento.js exportador.js atualizador.js package.json package-lock.json "$APP/"
 cp -r app "$APP/app"
 (cd "$APP" && npm ci --omit=dev --no-audit --no-fund --loglevel=error && rm -f package-lock.json)
 # Um único arquivo app.asar abre mais rápido no Windows do que milhares de arquivos soltos
 npx --no-install asar pack "$APP" "$PASTA/resources/app.asar"
 rm -rf ./dist/app-temp
+# O mesmo app.asar, publicado à parte: é o que a atualização automática baixa (poucos MB)
+PACOTE="dist/Protocolo-Denuncias-app-v${VERSAO_APP}.asar"
+cp "$PASTA/resources/app.asar" "$PACOTE"
+(cd dist && sha256sum "$(basename "$PACOTE")" > "$(basename "$PACOTE").sha256")
 
 node scripts/ajustar-exe.js "$PASTA/Protocolo Denúncias.exe" build/icone.ico "$VERSAO_APP"
 cp "LEIA-ME.txt" "$PASTA/LEIA-ME.txt"

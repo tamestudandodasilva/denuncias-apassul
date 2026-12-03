@@ -13,6 +13,9 @@ const Modelo = require('./app/modelo.js');
 app.commandLine.appendSwitch('lang', 'pt-BR');
 
 const NOME_APP = 'Protocolo Denúncias';
+// Versão do código em uso (pode ser uma atualização baixada; app.getVersion() mostraria a do .zip)
+const VERSAO = require('./package.json').version;
+const PASTA_ATUALIZACOES = require('./atualizador.js').pastaAtualizacoes(app);
 // A pasta dos dados mantém o nome das versões anteriores para não perder nada ao atualizar
 const PASTA_DADOS = path.join(app.getPath('documents'), 'Denúncias APASSUL');
 const banco = new Armazenamento(PASTA_DADOS);
@@ -44,6 +47,11 @@ function criarJanela() {
     return { action: 'deny' };
   });
   janela.webContents.on('will-navigate', (e) => e.preventDefault());
+  // A janela abriu: se esta é uma versão baixada pela atualização, ela deu certo
+  janela.webContents.once('did-finish-load', () => {
+    Atualizador.confirmarInicio(__dirname, PASTA_ATUALIZACOES);
+    setTimeout(() => Atualizador.limparTemporarios(), 5000);
+  });
 }
 
 app.whenReady().then(criarJanela);
@@ -100,7 +108,7 @@ ipcMain.handle('estado', resposta(() => ({
   aberto: banco.aberto() && !!sessao,
   usuario: sessao,
   pasta: PASTA_DADOS,
-  versao: app.getVersion(),
+  versao: VERSAO,
   nomeApp: NOME_APP,
 })));
 
@@ -625,31 +633,30 @@ ipcMain.handle('restaurarBackup', resposta((arquivo, credenciais) => {
 ipcMain.handle('abrirPasta', resposta(() => shell.openPath(PASTA_DADOS)));
 
 // ---------- atualização automática do programa ----------
-const podeAutoAtualizar = () => process.platform === 'win32' && app.isPackaged;
+const podeAutoAtualizar = () => app.isPackaged;
 
 ipcMain.handle('verificarAtualizacao', resposta(async () => {
-  const info = await Atualizador.verificar(app.getVersion(), net.fetch.bind(net));
-  return { ...info, atual: app.getVersion(), automatica: podeAutoAtualizar(), pagina: `https://github.com/${Atualizador.REPO_VERSOES}/releases/latest` };
+  const info = await Atualizador.verificar(VERSAO, net.fetch.bind(net));
+  return { ...info, atual: VERSAO, automatica: podeAutoAtualizar() && !!info.pacote };
 }));
 
 let atualizando = false;
 ipcMain.handle('atualizarAgora', resposta(async () => {
   exigirAberto();
-  if (!podeAutoAtualizar()) throw new Error('A atualização automática só funciona no programa instalado no Windows.');
+  if (!podeAutoAtualizar()) throw new Error('A atualização automática só funciona no programa instalado.');
   if (atualizando) throw new Error('A atualização já está em andamento.');
-  const pasta = Atualizador.pastaDoPrograma();
-  if (!Atualizador.podeGravar(pasta)) throw new Error(`Sem permissão para gravar em “${pasta}”. Mova a pasta do programa para um lugar como C:\\Protocolo Denúncias e tente de novo.`);
   atualizando = true;
   try {
-    const info = await Atualizador.verificar(app.getVersion(), net.fetch.bind(net));
+    const info = await Atualizador.verificar(VERSAO, net.fetch.bind(net));
     if (!info.nova) throw new Error('Você já está na versão mais nova.');
-    const preparado = await Atualizador.preparar(info, (recebido, total) => {
+    await Atualizador.baixarVersao(info, PASTA_ATUALIZACOES, (recebido, total) => {
       if (janela && !janela.isDestroyed()) janela.webContents.send('progressoAtualizacao', { recebido, total });
     }, net.fetch.bind(net));
+    // os dados já estão gravados a cada alteração; reabre o programa, que carrega a versão nova
     banco.fechar();
     sessao = null;
-    Atualizador.instalarAoFechar(preparado);
-    setTimeout(() => app.quit(), 400);
+    app.relaunch();
+    setTimeout(() => app.quit(), 600);
     return { versao: info.versao };
   } finally {
     atualizando = false;

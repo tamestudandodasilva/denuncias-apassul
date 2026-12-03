@@ -1,10 +1,10 @@
 {
   "name": "denuncias-apassul",
   "productName": "Protocolo Denúncias",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "private": true,
   "description": "Protocolo Denúncias — registro e acompanhamento das denúncias de pirataria de sementes (APASSUL)",
-  "main": "main.js",
+  "main": "inicio.js",
   "scripts": {
     "start": "electron .",
     "montar:windows": "bash scripts/montar-windows.sh"

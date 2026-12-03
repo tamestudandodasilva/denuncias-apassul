@@ -410,13 +410,12 @@ async function oferecerAtualizacao() {
   const a = atualizacao;
   if (!a || !a.nova) return;
   if (!a.automatica) {
-    const r = await confirmar(`Versão ${a.versao} disponível`, 'A atualização automática só funciona no programa instalado no Windows. Abrir a página para baixar?', 'Abrir página');
+    const r = await confirmar(`Versão ${a.versao} disponível`, 'Esta versão precisa ser baixada pela página (arquivo .zip): descompacte por cima da pasta atual do programa. Abrir a página?', 'Abrir página');
     if (r) chamar('abrirLink', a.pagina);
     return;
   }
-  const notas = a.notas ? `<div class="notas-versao">${esc(a.notas)}</div>` : '';
   const ok = await confirmar(`Atualizar para a versão ${a.versao}?`,
-    `<p style="margin-top:0">Você está na versão ${esc(a.atual)}. O programa baixa a versão nova (${(a.zip.tamanho / 1048576).toFixed(0)} MB), fecha e abre de novo já atualizado. <b>As denúncias não são tocadas</b>: só os arquivos do programa mudam.</p>${notas}
+    `<p style="margin-top:0">Você está na versão ${esc(a.atual)}. O programa baixa a versão nova (${Math.max(1, Math.round(a.pacote.tamanho / 1048576))} MB) e abre de novo já atualizado. <b>As denúncias não são tocadas</b>: só os arquivos do programa mudam.</p>
      ${ficha?.sujo ? '<p style="color:var(--perigo)"><b>Atenção:</b> há alterações não salvas na ficha aberta. Salve antes.</p>' : ''}`,
     'Atualizar agora');
   if (!ok) return;
@@ -427,7 +426,7 @@ async function oferecerAtualizacao() {
   document.body.appendChild(el);
   try {
     await chamar('atualizarAgora');
-    $('#progresso-atualizacao').textContent = 'Instalando… o programa vai abrir de novo em instantes.';
+    $('#progresso-atualizacao').textContent = 'Pronto! O programa vai abrir de novo em instantes.';
   } catch (err) {
     el.remove();
     avisar(err.message, true);

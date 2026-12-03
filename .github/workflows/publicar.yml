@@ -65,9 +65,10 @@ jobs:
             exit 1
           fi
           ZIP="dist/Protocolo-Denuncias-Windows-v${VERSAO}.zip"
+          PACOTE="dist/Protocolo-Denuncias-app-v${VERSAO}.asar"
           if gh release view "v${VERSAO}" -R "$REPO_VERSOES" >/dev/null 2>&1; then
-            gh release upload "v${VERSAO}" "$ZIP" "$ZIP.sha256" -R "$REPO_VERSOES" --clobber
+            gh release upload "v${VERSAO}" "$ZIP" "$ZIP.sha256" "$PACOTE" "$PACOTE.sha256" -R "$REPO_VERSOES" --clobber
           else
-            gh release create "v${VERSAO}" "$ZIP" "$ZIP.sha256" -R "$REPO_VERSOES" \
+            gh release create "v${VERSAO}" "$ZIP" "$ZIP.sha256" "$PACOTE" "$PACOTE.sha256" -R "$REPO_VERSOES" \
               --title "Protocolo Denúncias ${VERSAO}" --notes "Protocolo Denúncias ${VERSAO}" --latest
           fi
