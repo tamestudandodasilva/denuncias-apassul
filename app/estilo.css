@@ -252,11 +252,43 @@ table.tabela { width: 100%; border-collapse: separate; border-spacing: 0; }
 .dialogo h3 { margin: 0; padding: 18px 22px 0; font-size: 18px; }
 .dialogo .corpo { padding: 14px 22px; line-height: 1.5; color: var(--texto-2); }
 .dialogo .rodape { display: flex; justify-content: flex-end; gap: 8px; padding: 0 22px 18px; }
+/* aviso (no estilo do SSOUL) */
 .aviso-toast {
-  position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: #13261f; color: #fff; padding: 10px 18px;
-  border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); z-index: 60; font-size: 14px;
+  --tc: var(--marca); --mola: cubic-bezier(.34, 1.36, .5, 1); --suave: cubic-bezier(.2, .8, .2, 1);
+  position: fixed; bottom: 28px; left: 50%; z-index: 60; width: min(440px, calc(100vw - 32px));
+  display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 10px; border-radius: 16px; overflow: hidden;
+  background: rgba(255, 255, 255, .97); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2);
+  color: var(--texto); border: 1px solid var(--borda); font-size: 14px; cursor: pointer;
+  box-shadow: 0 20px 44px -14px rgba(0, 0, 0, .35), 0 2px 8px rgba(0, 0, 0, .1);
+  opacity: 0; pointer-events: none; transform: translate(-50%, 22px) scale(.97);
+  transition: opacity .3s var(--suave), transform .55s var(--mola);
 }
-.aviso-toast.erro { background: var(--perigo); }
+.aviso-toast.on { opacity: 1; pointer-events: auto; transform: translate(-50%, 0) scale(1); }
+.aviso-toast[data-k=del] { --tc: var(--texto-2); }
+.aviso-toast[data-k=warn] { --tc: var(--alerta); }
+.aviso-toast[data-k=err] { --tc: var(--perigo); }
+.aviso-toast .ti {
+  width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; flex: none;
+  background: color-mix(in srgb, var(--tc) 14%, transparent); color: var(--tc);
+}
+.aviso-toast .ti svg { width: 18px; height: 18px; }
+.aviso-toast.on .ti { animation: aviso-pulo .45s var(--mola) .05s both; }
+.aviso-toast .tique { stroke-dasharray: 12; stroke-dashoffset: 12; }
+.aviso-toast.on .tique { animation: aviso-tique .4s var(--suave) .2s forwards; }
+.aviso-toast .tmsg { flex: 1; line-height: 1.35; padding: 2px 0; }
+.aviso-toast .tbar {
+  position: absolute; left: 14px; right: 14px; bottom: 0; height: 2px; border-radius: 2px;
+  background: var(--tc); opacity: .45; transform-origin: left; transform: scaleX(0);
+}
+.aviso-toast.on .tbar { animation: aviso-barra var(--td, 3.2s) linear forwards; }
+@keyframes aviso-pulo { 40% { transform: scale(1.12); } }
+@keyframes aviso-tique { to { stroke-dashoffset: 0; } }
+@keyframes aviso-barra { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .aviso-toast { transition: opacity .2s; }
+  .aviso-toast.on .ti { animation: none; }
+  .aviso-toast .tique { stroke-dashoffset: 0; animation: none !important; }
+}
 .dica-flutuante {
   position: fixed; pointer-events: none; background: #13261f; color: #fff; font-size: 12px; padding: 6px 9px; border-radius: 6px;
   z-index: 70; white-space: nowrap; box-shadow: 0 4px 12px rgba(0, 0, 0, .2);
@@ -419,8 +451,6 @@ select.entrada, .campo select { cursor: pointer; }
 .legenda-tabela { width: 100%; border-collapse: collapse; }
 .ligacao .l1 { min-width: 0; flex-wrap: wrap; row-gap: 2px; }
 .ligacao .por { white-space: normal; text-align: right; }
-.aviso-toast { animation: surgir .15s ease-out; max-width: min(640px, 90vw); }
-@keyframes surgir { from { opacity: 0; transform: translate(-50%, 6px); } }
 
 /* ---------- atualização do programa ---------- */
 .lateral .rodape .aviso-atualizacao {

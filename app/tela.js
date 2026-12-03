@@ -114,14 +114,39 @@ async function carregar() {
 // =====================================================================
 //  Avisos e diálogos
 // =====================================================================
+// Aviso no estilo do SSOUL: sobe de baixo, o ícone dá um pulo (o ✓ se desenha)
+// e uma barrinha mostra quanto tempo falta. O tipo (ícone e cor) sai do texto.
+const ICONE_AVISO = {
+  ok: '<circle cx="12" cy="12" r="9"/><path class="tique" d="m8.5 12.3 2.4 2.4 4.6-5"/>',
+  del: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+  warn: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
+};
+function tipoAviso(msg, erro) {
+  if (erro) return 'err';
+  const m = msg.toLowerCase();
+  if (/exclu|apagad|removid|desativad/.test(m)) return 'del';
+  if (/atenção|não foi possível|salve ou cancele|inválid/.test(m)) return 'warn';
+  return 'ok';
+}
+let avisoTempo = null;
 function avisar(msg, erro = false) {
   $$('.aviso-toast').forEach((x) => x.remove()); // um aviso por vez
+  clearTimeout(avisoTempo);
+  const k = tipoAviso(msg, erro);
+  const ms = erro ? 5000 : Math.min(5200, 2600 + msg.length * 25);
   const t = document.createElement('div');
-  t.className = 'aviso-toast' + (erro ? ' erro' : '');
+  t.className = 'aviso-toast';
+  t.dataset.k = k;
+  t.style.setProperty('--td', ms + 'ms');
   t.setAttribute('role', erro ? 'alert' : 'status');
-  t.textContent = msg;
+  t.innerHTML = `<span class="ti" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONE_AVISO[k === 'err' ? 'warn' : k]}</svg></span><span class="tmsg"></span><i class="tbar" aria-hidden="true"></i>`;
+  t.querySelector('.tmsg').textContent = msg;
   document.body.appendChild(t);
-  setTimeout(() => t.remove(), erro ? 5000 : 2600);
+  void t.offsetWidth; // garante a animação de entrada
+  t.classList.add('on');
+  const fechar = () => { t.classList.remove('on'); setTimeout(() => t.remove(), 350); };
+  t.addEventListener('click', () => { clearTimeout(avisoTempo); fechar(); });
+  avisoTempo = setTimeout(fechar, ms);
 }
 
 // Diálogo genérico. Campos com atributo name dentro do html são devolvidos em "campos".
