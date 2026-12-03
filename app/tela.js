@@ -149,6 +149,40 @@ function avisar(msg, erro = false) {
   avisoTempo = setTimeout(fechar, ms);
 }
 
+// Denúncia nova cadastrada: a tela atrás fica desfocada e um cartão no centro
+// confirma "Denúncia Protocolada". Some sozinho; clique, Esc ou Enter fecham antes.
+function celebrarProtocolo(protocolo) {
+  $$('.protocolada').forEach((x) => x.remove());
+  $$('.aviso-toast').forEach((x) => x.remove());
+  const el = document.createElement('div');
+  el.className = 'protocolada';
+  el.setAttribute('role', 'status');
+  el.innerHTML = `<div class="protocolada-cartao">
+      <svg class="protocolada-selo" viewBox="0 0 64 64" aria-hidden="true">
+        <circle class="anel" cx="32" cy="32" r="28"/><path class="tique" d="M20 33.5l8 8 16-17"/>
+      </svg>
+      <h2>Denúncia Protocolada</h2>
+      ${protocolo ? `<p>Protocolo <b>${esc(protocolo)}</b></p>` : ''}
+    </div>`;
+  document.body.appendChild(el);
+  void el.offsetWidth; // garante a animação de entrada
+  el.classList.add('on');
+  let tempo = null;
+  const fechar = () => {
+    clearTimeout(tempo);
+    document.removeEventListener('keydown', tecla, true);
+    el.classList.remove('on');
+    el.classList.add('saindo');
+    setTimeout(() => el.remove(), 400);
+  };
+  const tecla = (e) => {
+    if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); fechar(); }
+  };
+  el.addEventListener('click', fechar);
+  document.addEventListener('keydown', tecla, true);
+  tempo = setTimeout(fechar, 2600);
+}
+
 // Diálogo genérico. Campos com atributo name dentro do html são devolvidos em "campos".
 // validar(campos, valor) pode devolver uma mensagem de erro para manter o diálogo aberto.
 function dialogo({ titulo, html, botoes = [{ rotulo: 'OK', valor: true, classe: 'primario' }], entrada, largura, validar }) {
@@ -1259,7 +1293,8 @@ async function salvarFicha() {
     $('#nav-total').textContent = denuncias.length;
     atualizarContadorPadronizar();
     ficha.sujo = false;
-    avisar(ficha.nova ? `Denúncia ${salvo.protocolo} registrada.` : 'Alterações salvas.');
+    if (ficha.nova) celebrarProtocolo(salvo.protocolo);
+    else avisar('Alterações salvas.');
     ir('ficha', salvo.id);
   } catch (err) {
     avisar(err.message, true);

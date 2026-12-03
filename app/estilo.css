@@ -284,7 +284,49 @@ table.tabela { width: 100%; border-collapse: separate; border-spacing: 0; }
 @keyframes aviso-pulo { 40% { transform: scale(1.12); } }
 @keyframes aviso-tique { to { stroke-dashoffset: 0; } }
 @keyframes aviso-barra { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+/* denúncia nova: tela desfocada + cartão "Denúncia Protocolada" */
+.protocolada {
+  --mola: cubic-bezier(.34, 1.36, .5, 1); --suave: cubic-bezier(.2, .8, .2, 1);
+  position: fixed; inset: 0; z-index: 175; display: grid; place-items: center; cursor: pointer;
+  background: rgba(19, 38, 31, .28); -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); opacity: 0;
+  transition: opacity .3s var(--suave), backdrop-filter .4s var(--suave), -webkit-backdrop-filter .4s var(--suave);
+}
+.protocolada.on { opacity: 1; -webkit-backdrop-filter: blur(8px) saturate(1.1); backdrop-filter: blur(8px) saturate(1.1); }
+.protocolada.saindo { transition-duration: .35s; }
+.protocolada-cartao {
+  background: var(--superficie); border-radius: 22px; padding: 34px 48px 30px; min-width: 300px; text-align: center;
+  box-shadow: 0 30px 70px -20px rgba(0, 0, 0, .45), 0 4px 14px rgba(0, 0, 0, .12);
+  transform: translateY(18px) scale(.86); opacity: 0;
+  transition: transform .55s var(--mola), opacity .25s var(--suave);
+}
+.protocolada.on .protocolada-cartao { transform: none; opacity: 1; }
+.protocolada.saindo .protocolada-cartao { transform: scale(.94); transition-duration: .3s; }
+.protocolada-selo { width: 84px; height: 84px; display: block; margin: 0 auto 16px; }
+.protocolada-selo .anel {
+  fill: var(--marca-clara); stroke: var(--marca); stroke-width: 3.5;
+  stroke-dasharray: 176; stroke-dashoffset: 176; transform: rotate(-90deg); transform-origin: center;
+}
+.protocolada-selo .tique {
+  fill: none; stroke: var(--marca); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 36; stroke-dashoffset: 36;
+}
+.protocolada.on .protocolada-selo { animation: protocolada-pulo .5s var(--mola) .75s both; }
+.protocolada.on .protocolada-selo .anel { animation: protocolada-traco .6s var(--suave) .15s forwards; }
+.protocolada.on .protocolada-selo .tique { animation: protocolada-traco .35s var(--suave) .6s forwards; }
+.protocolada-cartao h2 { margin: 0; font-size: 22px; color: var(--texto); letter-spacing: -.01em; }
+.protocolada-cartao p { margin: 8px 0 0; color: var(--texto-2); font-size: 15px; }
+.protocolada-cartao p b { color: var(--marca); font-variant-numeric: tabular-nums; }
+.protocolada.on .protocolada-cartao h2 { animation: protocolada-sobe .45s var(--suave) .35s both; }
+.protocolada.on .protocolada-cartao p { animation: protocolada-sobe .45s var(--suave) .45s both; }
+@keyframes protocolada-traco { to { stroke-dashoffset: 0; } }
+@keyframes protocolada-pulo { 45% { transform: scale(1.1); } }
+@keyframes protocolada-sobe { from { opacity: 0; transform: translateY(8px); } }
+
 @media (prefers-reduced-motion: reduce) {
+  .protocolada, .protocolada-cartao { transition: opacity .2s; transform: none; }
+  .protocolada-selo .anel, .protocolada-selo .tique { stroke-dashoffset: 0; }
+  .protocolada.on .protocolada-selo, .protocolada.on .protocolada-selo .anel, .protocolada.on .protocolada-selo .tique,
+  .protocolada.on .protocolada-cartao h2, .protocolada.on .protocolada-cartao p { animation: none; }
   .aviso-toast { transition: opacity .2s; }
   .aviso-toast.on .ti { animation: none; }
   .aviso-toast .tique { stroke-dashoffset: 0; animation: none !important; }
