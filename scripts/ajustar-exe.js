@@ -19,11 +19,11 @@ const [a, b, c] = versao.split('.').map(Number);
 vi.setFileVersion(a, b, c, 0, 1033);
 vi.setProductVersion(a, b, c, 0, 1033);
 vi.setStringValues({ lang: 1033, codepage: 1200 }, {
-  FileDescription: 'Denúncias APASSUL',
-  ProductName: 'Denúncias APASSUL',
+  FileDescription: 'Protocolo Denúncias',
+  ProductName: 'Protocolo Denúncias',
   CompanyName: 'APASSUL',
-  OriginalFilename: 'Denuncias APASSUL.exe',
-  InternalName: 'Denuncias APASSUL',
+  OriginalFilename: 'Protocolo Denúncias.exe',
+  InternalName: 'Protocolo Denúncias',
   LegalCopyright: '',
 });
 vi.outputToResourceEntries(res.entries);

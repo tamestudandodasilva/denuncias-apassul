@@ -57,8 +57,9 @@ function municipiosDe(d) {
   return [{ chave: 'txt:' + norm(t).replace(/\s*[\/-]\s*(rs|sc|pr|ms)\s*$/i, '').replace(/\s+/g, ' '), nome: t.replace(/\s*[\/-]\s*RS\s*$/i, '').trim() + ' (sem padrão)' }];
 }
 const municipioPadronizado = (d) => !!(d.denunciado.municipios && d.denunciado.municipios.length);
+const parceirosDe = (d) => (Array.isArray(d.parceiros) ? d.parceiros : []);
 function dataEnvio(d) {
-  return primeiraData(d.orgao.datasEnvio) || primeiraData(d.parceiros.datasEnvio);
+  return primeiraData(d.orgao.datasEnvio) || parceirosDe(d).map((x) => primeiraData(x.datasEnvio)).find(Boolean) || '';
 }
 
 const ICONE = {
@@ -107,36 +108,87 @@ async function carregar() {
 //  Avisos e diálogos
 // =====================================================================
 function avisar(msg, erro = false) {
+  $$('.aviso-toast').forEach((x) => x.remove()); // um aviso por vez
   const t = document.createElement('div');
   t.className = 'aviso-toast' + (erro ? ' erro' : '');
+  t.setAttribute('role', erro ? 'alert' : 'status');
   t.textContent = msg;
   document.body.appendChild(t);
   setTimeout(() => t.remove(), erro ? 5000 : 2600);
 }
 
-function dialogo({ titulo, html, botoes = [{ rotulo: 'OK', valor: true, classe: 'primario' }], entrada }) {
+// Diálogo genérico. Campos com atributo name dentro do html são devolvidos em "campos".
+// validar(campos, valor) pode devolver uma mensagem de erro para manter o diálogo aberto.
+function dialogo({ titulo, html, botoes = [{ rotulo: 'OK', valor: true, classe: 'primario' }], entrada, largura, validar }) {
   return new Promise((resolve) => {
     const camada = $('#camada-dialogo');
-    camada.innerHTML = `<div class="fundo-dialogo"><div class="dialogo" role="dialog" aria-modal="true">
+    camada.innerHTML = `<div class="fundo-dialogo"><div class="dialogo" role="dialog" aria-modal="true" ${largura ? `style="width:min(${largura}px,94vw)"` : ''}>
       <h3>${esc(titulo)}</h3>
-      <div class="corpo">${html || ''}${entrada ? `<div class="campo" style="margin-top:12px"><input id="dialogo-entrada" class="entrada" type="${entrada.tipo || 'text'}" placeholder="${esc(entrada.dica || '')}"></div>` : ''}</div>
+      <div class="corpo">${html || ''}${entrada ? `<div class="campo" style="margin-top:12px"><input id="dialogo-entrada" class="entrada" type="${entrada.tipo || 'text'}" placeholder="${esc(entrada.dica || '')}"></div>` : ''}
+        <div class="erro-msg dialogo-erro" role="alert"></div></div>
       <div class="rodape">${botoes.map((b, i) => `<button class="btn ${b.classe || ''}" data-i="${i}">${esc(b.rotulo)}</button>`).join('')}</div>
     </div></div>`;
-    const fechar = (valor) => {
+    const coletar = () => {
+      const o = {};
+      $$('[name]', camada).forEach((el) => {
+        if (el.type === 'radio') { if (el.checked) o[el.name] = el.value; } else if (el.type === 'checkbox') o[el.name] = el.checked;
+        else o[el.name] = el.value;
+      });
+      return o;
+    };
+    let fechando = false;
+    const fechar = async (valor) => {
+      if (fechando) return;
+      const campos = coletar();
       const texto = entrada ? $('#dialogo-entrada').value : '';
+      if (valor && validar) {
+        const erro = await validar(campos, valor);
+        if (erro) { $('.dialogo-erro', camada).textContent = erro; return; }
+      }
+      fechando = true;
       camada.innerHTML = '';
       document.removeEventListener('keydown', tecla, true);
-      resolve({ valor, texto });
+      resolve({ valor, texto, campos });
     };
+    const temCampos = entrada || $$('[name]', camada).length > 0;
     const tecla = (e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); fechar(null); }
-      if (e.key === 'Enter' && entrada) { e.preventDefault(); e.stopPropagation(); fechar(botoes[botoes.length - 1].valor); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fechar(null); }
+      if (e.key === 'Enter' && temCampos && /^(INPUT|SELECT)$/.test(e.target.tagName) && !['checkbox', 'radio'].includes(e.target.type)) {
+        e.preventDefault(); e.stopPropagation(); fechar(botoes[botoes.length - 1].valor);
+      }
     };
     document.addEventListener('keydown', tecla, true);
     $$('.dialogo [data-i]', camada).forEach((b) => b.addEventListener('click', () => fechar(botoes[+b.dataset.i].valor)));
-    if (entrada) $('#dialogo-entrada').focus();
-    else $('.dialogo .btn.primario, .dialogo .btn', camada)?.focus();
+    $('.fundo-dialogo', camada).addEventListener('mousedown', (e) => { if (e.target.classList.contains('fundo-dialogo') && !temCampos) fechar(null); });
+    const foco = entrada ? $('#dialogo-entrada') : $$('.dialogo input:not([type=radio]):not([type=checkbox]), .dialogo select', camada)[0];
+    if (foco) foco.focus();
+    else $('.dialogo .btn.primario, .dialogo .btn.perigo, .dialogo .btn', camada)?.focus();
   });
+}
+
+// Botão "ocupado": impede clique duplo e mostra que está trabalhando
+async function ocupado(btn, fn) {
+  if (!btn || btn.disabled) return undefined;
+  btn.disabled = true;
+  btn.classList.add('carregando');
+  try {
+    return await fn();
+  } finally {
+    if (btn.isConnected) { btn.disabled = false; btn.classList.remove('carregando'); }
+  }
+}
+
+// Cobre a tela com uma mensagem enquanto algo demorado acontece (ex.: ler a planilha)
+async function aguarde(msg, fn) {
+  const el = document.createElement('div');
+  el.className = 'aguarde';
+  el.innerHTML = `<div class="aguarde-caixa"><span class="girando"></span>${esc(msg)}</div>`;
+  document.body.appendChild(el);
+  try {
+    return await fn();
+  } finally {
+    el.remove();
+  }
 }
 
 async function confirmar(titulo, html, rotuloOk = 'Confirmar', perigo = false) {
@@ -159,67 +211,152 @@ document.addEventListener('mousemove', (e) => {
 });
 
 // =====================================================================
-//  Senha / bloqueio
+//  Acesso: entrar, primeiro administrador, atualização da v1.1, recuperação, troca de senha
 // =====================================================================
-let modoSenha = 'abrir';
+let modoAcesso = 'entrar';
+let usuario = null; // { id, login, nome, perfil, trocarSenha }
+const ehAdmin = () => usuario?.perfil === 'admin';
+
+const MODOS_ACESSO = {
+  entrar: {
+    titulo: 'Protocolo Denúncias', texto: 'Entre com o seu usuário e senha.', botao: 'Entrar',
+    campos: [['login', 'Usuário', 'text'], ['senha', 'Senha', 'password']],
+    links: [['recuperar', 'Esqueci a senha']],
+  },
+  criar: {
+    titulo: 'Bem-vindo(a)', botao: 'Criar administrador e começar',
+    texto: 'Crie o primeiro usuário. Ele será o <b>administrador</b>: cadastra as outras pessoas e é o único que exclui denúncias, importa a planilha e restaura cópias. Os dados ficam <b>criptografados</b> neste computador.',
+    campos: [['nome', 'Seu nome', 'text'], ['login', 'Usuário (para entrar)', 'text', 'Ex.: maria ou maria.silva'], ['senha', 'Senha', 'password', 'Pelo menos 6 caracteres'], ['senha2', 'Repita a senha', 'password']],
+  },
+  converter: {
+    titulo: 'Novidade: usuários', botao: 'Atualizar e entrar',
+    texto: 'A partir desta versão cada pessoa entra com o <b>seu usuário e senha</b>, e o histórico mostra quem fez cada alteração. Digite a senha usada até agora e crie o usuário <b>administrador</b>.',
+    campos: [['senhaAntiga', 'Senha usada até agora', 'password'], ['nome', 'Seu nome', 'text'], ['login', 'Usuário do administrador', 'text', 'Ex.: maria ou maria.silva'], ['senha', 'Nova senha do administrador', 'password', 'Pode ser a mesma de antes'], ['senha2', 'Repita a nova senha', 'password']],
+  },
+  recuperar: {
+    titulo: 'Recuperar acesso', botao: 'Recuperar e entrar',
+    texto: 'Só para o <b>administrador</b>: use o código de recuperação impresso na configuração. Os demais usuários pedem ao administrador para redefinir a senha.',
+    campos: [['codigo', 'Código de recuperação', 'text', 'Formato XXXX-XXXX-XXXX-XXXX-XXXX'], ['login', 'Usuário do administrador', 'text'], ['senha', 'Nova senha', 'password'], ['senha2', 'Repita a nova senha', 'password']],
+    links: [['entrar', 'Voltar para a entrada']],
+  },
+  trocar: {
+    titulo: 'Escolha a sua senha', botao: 'Salvar senha e entrar',
+    texto: 'Você entrou com uma senha provisória. Escolha agora a sua senha pessoal: só você deve saber.',
+    campos: [['senhaAtual', 'Senha provisória', 'password'], ['senha', 'Nova senha', 'password', 'Pelo menos 6 caracteres'], ['senha2', 'Repita a nova senha', 'password']],
+    links: [['sair', 'Sair']],
+  },
+};
 
 async function iniciar() {
   const est = await chamar('estado');
   $('#info-versao').textContent = 'Versão ' + est.versao;
-  if (est.aberto) return entrarNoApp();
-  modoSenha = est.existe ? 'abrir' : 'criar';
+  if (est.aberto && est.usuario) { usuario = est.usuario; if (!usuario.trocarSenha) return entrarNoApp(); modoAcesso = 'trocar'; }
+  else modoAcesso = !est.existe ? 'criar' : est.formato === 1 ? 'converter' : 'entrar';
   mostrarBloqueio();
 }
 
 function mostrarBloqueio() {
+  const m = MODOS_ACESSO[modoAcesso];
   $('#app').hidden = true;
   $('#bloqueio').hidden = false;
+  $('#camada-dialogo').innerHTML = '';
+  $('#bloqueio-titulo').textContent = m.titulo;
+  $('#bloqueio-texto').innerHTML = m.texto;
   $('#senha-erro').textContent = '';
-  $('#senha1').value = '';
-  $('#senha2').value = '';
-  if (modoSenha === 'criar') {
-    $('#bloqueio-titulo').textContent = 'Bem-vindo(a)';
-    $('#bloqueio-texto').innerHTML = 'Crie a senha que vai proteger as denúncias. Os dados ficam <b>criptografados</b> neste computador.<br><b>Guarde bem a senha:</b> sem ela não há como recuperar os dados.';
-    $('#campo-senha2').hidden = false;
-    $('#btn-entrar').textContent = 'Criar senha e começar';
-  } else {
-    $('#bloqueio-titulo').textContent = 'Denúncias APASSUL';
-    $('#bloqueio-texto').textContent = 'Digite a senha para abrir.';
-    $('#campo-senha2').hidden = true;
-    $('#btn-entrar').textContent = 'Entrar';
-  }
-  setTimeout(() => $('#senha1').focus(), 50);
+  $('#btn-entrar').textContent = m.botao;
+  $('#campos-acesso').innerHTML = m.campos.map(([id, rotulo, tipo, dica]) => `
+    <label class="campo"><span>${rotulo}</span>
+      <input id="ac-${id}" name="${id}" type="${tipo}" ${id === 'login' ? 'autocapitalize="off" spellcheck="false"' : ''} ${id === 'codigo' ? 'spellcheck="false" style="text-transform:uppercase;letter-spacing:.06em"' : ''}>
+      ${dica ? `<span class="dica">${dica}</span>` : ''}</label>`).join('');
+  $('#links-acesso').innerHTML = (m.links || []).map(([alvo, rot]) => `<button type="button" class="link" data-modo="${alvo}">${rot}</button>`).join('');
+  $$('#links-acesso [data-modo]').forEach((b) => b.addEventListener('click', async () => {
+    if (b.dataset.modo === 'sair') { await chamar('bloquear'); usuario = null; modoAcesso = 'entrar'; }
+    else modoAcesso = b.dataset.modo;
+    mostrarBloqueio();
+  }));
+  const ultimo = localStorage.getItem('ultimoLogin') || '';
+  if ($('#ac-login') && ultimo && modoAcesso === 'entrar') $('#ac-login').value = ultimo;
+  const primeiro = $$('#campos-acesso input').find((i) => !i.value) || $('#campos-acesso input');
+  setTimeout(() => primeiro?.focus(), 30);
 }
 
 $('#form-senha').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const s1 = $('#senha1').value;
+  const v = Object.fromEntries($$('#campos-acesso input').map((i) => [i.name, i.value]));
   const erro = $('#senha-erro');
   const btn = $('#btn-entrar');
-  btn.disabled = true;
+  if (btn.disabled) return;
   erro.textContent = '';
+  // conferências simples antes de chamar
+  const vazio = $$('#campos-acesso input').find((i) => !i.value.trim());
+  if (vazio) { erro.textContent = 'Preencha todos os campos.'; vazio.focus(); return; }
+  if (v.senha2 !== undefined) {
+    if (v.senha.length < 6) { erro.textContent = 'A senha precisa ter pelo menos 6 caracteres.'; $('#ac-senha').focus(); return; }
+    if (v.senha !== v.senha2) { erro.textContent = 'As senhas não conferem.'; $('#ac-senha2').select(); return; }
+  }
+  btn.disabled = true;
+  btn.classList.add('carregando');
   try {
-    if (modoSenha === 'criar') {
-      if (s1.length < 6) throw new Error('Use pelo menos 6 caracteres.');
-      if (s1 !== $('#senha2').value) throw new Error('As senhas não conferem.');
-      await chamar('criarBanco', s1);
-    } else {
-      await chamar('abrirBanco', s1);
-    }
-    await entrarNoApp(modoSenha === 'criar');
+    let codigo = null;
+    if (modoAcesso === 'entrar') usuario = await chamar('entrar', v.login, v.senha);
+    else if (modoAcesso === 'criar') ({ usuario, codigo } = await chamar('criarBanco', { nome: v.nome, login: v.login, senha: v.senha }));
+    else if (modoAcesso === 'converter') ({ usuario, codigo } = await chamar('converterBanco', { senhaAntiga: v.senhaAntiga, nome: v.nome, login: v.login, senha: v.senha }));
+    else if (modoAcesso === 'recuperar') usuario = await chamar('recuperarAcesso', { codigo: v.codigo, login: v.login, senha: v.senha });
+    else if (modoAcesso === 'trocar') usuario = await chamar('trocarSenha', v.senhaAtual, v.senha);
+    localStorage.setItem('ultimoLogin', usuario.login);
+    if (codigo) await mostrarCodigoRecuperacao(codigo, true);
+    if (usuario.trocarSenha) { modoAcesso = 'trocar'; mostrarBloqueio(); return; }
+    await entrarNoApp(modoAcesso === 'criar' || modoAcesso === 'converter');
   } catch (err) {
     erro.textContent = err.message;
-    $('#senha1').select();
+    const alvo = err.codigo === 'SENHA' ? ($('#ac-senha') || $('#ac-codigo') || $('#ac-senhaAntiga')) : null;
+    if (alvo) alvo.select();
   } finally {
     btn.disabled = false;
+    btn.classList.remove('carregando');
   }
 });
+
+// Mostra o código de recuperação uma única vez, com opção de imprimir
+function mostrarCodigoRecuperacao(codigo, primeiraVez = false) {
+  return new Promise((resolve) => {
+    const camada = $('#camada-dialogo');
+    const quando = new Date().toLocaleString('pt-BR');
+    camada.innerHTML = `<div class="fundo-dialogo"><div class="dialogo" role="dialog" aria-modal="true" style="width:min(560px,94vw)">
+      <h3>Código de recuperação do administrador</h3>
+      <div class="corpo">
+        <p style="margin-top:0">${primeiraVez ? 'Tudo pronto. ' : ''}Se o administrador esquecer a senha, este código é a <b>única forma</b> de recuperar o acesso aos dados. Ele aparece <b>só agora</b>.</p>
+        <div class="codigo-grande">${esc(codigo)}</div>
+        <p>Imprima ou anote e guarde num lugar seguro, longe do computador (ex.: cofre ou arquivo da diretoria).${primeiraVez ? '' : ' O código anterior deixa de valer.'}</p>
+        <label class="marcar"><input type="checkbox" id="cod-ok"> Imprimi ou anotei o código</label>
+      </div>
+      <div class="rodape"><button class="btn" id="cod-imprimir">Imprimir</button><button class="btn primario" id="cod-continuar" disabled>Continuar</button></div>
+    </div></div>`;
+    $('#impressao').innerHTML = `<div class="folha-codigo"><h1>Protocolo Denúncias — código de recuperação</h1>
+      <p>Gerado em ${esc(quando)}${usuario ? ` por ${esc(usuario.nome)} (usuário: ${esc(usuario.login)})` : ''}.</p>
+      <div class="codigo-grande">${esc(codigo)}</div>
+      <p>Use na tela de entrada, em “Esqueci a senha”, para o administrador escolher uma nova senha.<br>Guarde em local seguro. Quem tiver este código consegue abrir os dados.</p></div>`;
+    $('#cod-ok').addEventListener('change', (e) => { $('#cod-continuar').disabled = !e.target.checked; });
+    $('#cod-imprimir').addEventListener('click', () => { window.print(); $('#cod-ok').checked = true; $('#cod-continuar').disabled = false; });
+    $('#cod-continuar').addEventListener('click', () => {
+      camada.innerHTML = '';
+      $('#impressao').innerHTML = '';
+      resolve();
+    });
+    $('#cod-imprimir').focus();
+  });
+}
 
 async function entrarNoApp(primeiraVez = false) {
   await carregar();
   $('#bloqueio').hidden = true;
   $('#app').hidden = false;
-  if (primeiraVez || denuncias.length === 0) {
+  $('#quem-nome').textContent = usuario.nome;
+  $('#quem-perfil').textContent = (ehAdmin() ? 'Administrador' : 'Editor') + ' · ' + usuario.login;
+  $('#quem-avatar').textContent = usuario.nome.split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
+  $('#nav-usuarios').hidden = !ehAdmin();
+  document.body.classList.toggle('perfil-editor', !ehAdmin());
+  if ((primeiraVez || denuncias.length === 0) && ehAdmin() && denuncias.length === 0) {
     ir('config');
     avisar('Comece importando a planilha antiga de denúncias.');
   } else {
@@ -228,16 +365,20 @@ async function entrarNoApp(primeiraVez = false) {
 }
 
 async function bloquear() {
-  if (ficha?.sujo && !(await confirmar('Bloquear agora?', 'Há alterações não salvas nesta denúncia. Elas serão perdidas.', 'Bloquear', true))) return;
+  if (ficha?.sujo && !(await confirmar('Sair agora?', 'Há alterações não salvas nesta denúncia. Elas serão perdidas.', 'Sair sem salvar', true))) return;
   ficha = null;
   denuncias = [];
+  if (mapaLeaflet) { mapaLeaflet.remove(); mapaLeaflet = null; }
+  $('#principal').innerHTML = '';
   await chamar('bloquear');
-  modoSenha = 'abrir';
+  $$('.aviso-toast').forEach((x) => x.remove());
+  usuario = null;
+  modoAcesso = 'entrar';
   mostrarBloqueio();
 }
 $('#btn-bloquear').addEventListener('click', bloquear);
 
-// Bloqueio automático após 15 minutos sem uso
+// Saída automática após 15 minutos sem uso
 let ultimoUso = Date.now();
 ['mousemove', 'keydown', 'mousedown', 'wheel'].forEach((ev) => document.addEventListener(ev, () => { ultimoUso = Date.now(); }, { passive: true }));
 setInterval(() => {
@@ -265,6 +406,7 @@ async function ir(tela, param) {
   else if (tela === 'mapa') telaMapa(p);
   else if (tela === 'config') telaConfig(p);
   else if (tela === 'padronizar') telaPadronizar(p, param);
+  else if (tela === 'usuarios') telaUsuarios(p);
 }
 $$('#nav button').forEach((b) => b.addEventListener('click', () => ir(b.dataset.tela)));
 
@@ -290,9 +432,9 @@ function chavesDe(d) {
   const den = d.denunciado;
   const ch = new Set();
   const cnpjs = String(den.cnpj + ' ' + den.nome + ' ' + den.empresa).match(/\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/g) || [];
-  cnpjs.forEach((c) => ch.add('CNPJ ' + M.soDigitos(c)));
-  const cpfs = String(den.nome + ' ' + den.cnpj).match(/\d{3}\.\d{3}\.\d{3}-\d{2}/g) || [];
-  cpfs.forEach((c) => ch.add('CPF ' + M.soDigitos(c)));
+  cnpjs.forEach((c) => { const dg = M.soDigitos(c); if (dg.length === 14) ch.add('CNPJ ' + dg); });
+  const cpfs = String(den.nome + ' ' + (den.cpf || '') + ' ' + den.cnpj).match(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)/g) || [];
+  cpfs.forEach((c) => { const dg = M.soDigitos(c); if (dg.length === 11) ch.add('CPF ' + dg); });
   const tels = String(den.contato).match(/(?:\(?\d{2}\)?\s*)?9?\s?\d{4}[\s.-]?\d{4}/g) || [];
   tels.forEach((t) => { const dg = M.soDigitos(t); if (dg.length >= 8) ch.add('Telefone ' + dg.slice(-8)); });
   const nome = norm((den.nome || '').split(/\s[-–(]\s?|\(|,|\n/)[0]).replace(/[^a-z\s]/g, '').replace(/\s+/g, ' ').trim();
@@ -373,7 +515,7 @@ function textoBusca(d) {
   if (!d._busca) {
     d._busca = norm([
       d.protocolo, d.ano, d.formaRecebimento, d.vinculos, culturasDe(d).join(' '), d.status, d.etapa, d.investigacaoPrivada,
-      d.proximaAcao, Object.values(d.parceiros).join(' '), Object.values(d.orgao).join(' '), Object.values(d.denunciado).join(' '),
+      d.proximaAcao, parceirosDe(d).map((x) => Object.values(x).join(' ')).join(' '), Object.values(d.orgao).join(' '), Object.values(d.denunciado).join(' '),
       d.cultivar, d.codigoDenunciante, d.observacoes,
     ].join(' '));
   }
@@ -641,7 +783,7 @@ function desenharTabela() {
       <td class="quebra"><b>${esc(nomeDe(d))}</b>${d.denunciado.empresa && d.denunciado.empresa !== nomeDe(d) ? `<div class="fraco quebra">${esc(d.denunciado.empresa)}</div>` : ''}</td>
       <td>${esc(d.denunciado.municipio)}${d.denunciado.localidade ? `<div class="fraco">${esc(d.denunciado.localidade)}</div>` : ''}${d.denunciado.municipio && !municipioPadronizado(d) ? '<div><span class="marcador aviso" title="Não está na lista oficial. Use a tela Padronizar.">sem padrão</span></div>' : ''}</td>
       <td>${cult.map((c) => `<span class="marcador">${esc(c)}</span>`).join(' ')}</td>
-      <td class="quebra">${esc(d.orgao.orgaos === 'x' ? '' : d.orgao.orgaos)}${d.parceiros.status ? `<div class="fraco quebra">${esc(d.parceiros.status)}</div>` : ''}</td>
+      <td class="quebra">${esc(d.orgao.orgaos)}${d.orgao.operacao ? `<div class="fraco quebra">${esc(d.orgao.operacao)}</div>` : ''}${parceirosDe(d).length ? `<div class="fraco quebra">Parceiros: ${esc(parceirosDe(d).map((x) => x.parceiro || '?').join(', '))}</div>` : ''}</td>
       <td class="quebra">${d.dataProximaAcao ? `<span class="marcador ${acaoVencida ? 'perigo' : ''}">${dataBR(d.dataProximaAcao)}</span> ` : ''}<span class="fraco">${esc(d.proximaAcao)}</span></td>
     </tr>`;
   }).join('') || `<tr><td colspan="${COLUNAS_LISTA.length}"><div class="vazio">Nenhuma denúncia encontrada com esses filtros.</div></td></tr>`;
@@ -658,18 +800,61 @@ function pôr(obj, caminho, v) {
   ks.reduce((o, k) => o[k], obj)[ult] = v;
 }
 
-function campo(rotulo, caminho, { tipo = 'text', lista, classe = '', dica = '', linhas, opcoes, attrs = '' } = {}) {
+function campo(rotulo, caminho, { tipo = 'text', sugestoes, classe = '', dica, linhas, opcoes, attrs = '' } = {}) {
   const v = pegar(ficha.d, caminho) ?? '';
   let ctl;
   if (tipo === 'textarea') ctl = `<textarea data-c="${caminho}" rows="${linhas || 3}" ${attrs}>${esc(v)}</textarea>`;
   else if (tipo === 'select') ctl = `<select data-c="${caminho}" ${attrs}>${opcoes.map((o) => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o || '—')}</option>`).join('')}${v && !opcoes.includes(v) ? `<option selected>${esc(v)}</option>` : ''}</select>`;
-  else ctl = `<input data-c="${caminho}" type="${tipo}" value="${esc(v)}" ${lista ? `list="${lista}"` : ''} ${attrs}>`;
-  return `<label class="campo ${classe}"><span>${rotulo}</span>${ctl}${dica ? `<span class="dica">${dica}</span>` : ''}</label>`;
+  else ctl = `<input data-c="${caminho}" type="${tipo}" value="${esc(v)}" ${sugestoes ? `data-sug="${sugestoes}"` : ''} ${attrs}>`;
+  return `<label class="campo ${classe}"><span>${rotulo}</span>${ctl}${dica !== undefined ? `<span class="dica" data-dica-de="${caminho}">${dica}</span>` : ''}</label>`;
 }
 
-function datalist(id, valores) {
-  const u = [...new Set(valores.filter(Boolean).map((x) => String(x).trim()))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  return `<datalist id="${id}">${u.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>`;
+// Fontes das sugestões ao digitar na ficha
+function fontesSugestoes() {
+  const curtos = (l) => l.filter((x) => x && String(x).length < 60);
+  return {
+    formas: fonteDeValores([...M.FORMAS, ...denuncias.map((x) => x.formaRecebimento)]),
+    outras: fonteDeValores(denuncias.map((x) => x.culturas.outras).filter((x) => x && x !== 'Outras')),
+    empresas: fonteDeValores(denuncias.map((x) => x.denunciado.empresa)),
+    acoes: fonteDeValores(['Investigar', 'Contatar potencial vendedor em fevereiro', 'Contatar potencial vendedor em julho', 'Cobrar MAPA', 'Encaminhar SEAPI', 'Revisitar', 'Definir melhor endereçamento', 'Verificar com o denunciante', ...curtos(denuncias.map((x) => x.proximaAcao))]),
+    resumos: fonteDeValores([...M.RESUMOS_RETORNO, ...denuncias.map((x) => x.orgao.resumo), ...denuncias.flatMap((x) => parceirosDe(x).map((y) => y.resumo))]),
+    operacoes: fonteDeValores([...M.OPERACOES, ...denuncias.flatMap((x) => String(x.orgao.operacao || '').split('|'))]),
+  };
+}
+
+// Municípios da lista oficial (IBGE) para as sugestões
+const MUN_BUSCA = Padronizar.LISTA.map(([ibge, nome, uf, lat, lng]) => ({ m: { ibge, nome, uf, lat, lng }, n: norm(nome), rs: uf === 'RS' }));
+function fonteMunicipios(termo) {
+  if (!termo) return [];
+  const t = termo.replace(/\s*[-\/]\s*[a-z]{2}$/, '').trim();
+  const r = [];
+  for (const x of MUN_BUSCA) {
+    const p = x.n.startsWith(t) ? 3 : x.n.includes(' ' + t) ? 2 : x.n.includes(t) ? 1 : 0;
+    if (p) r.push({ x, p });
+  }
+  r.sort((a, b) => b.p - a.p || b.x.rs - a.x.rs || a.x.n.localeCompare(b.x.n));
+  const itens = r.slice(0, 12).map(({ x }) => ({ valor: x.m.nome, sub: x.m.uf, m: x.m }));
+  if (!itens.length && t.length >= 3) {
+    const prov = Padronizar.buscarMunicipio(t, '');
+    if (prov) itens.push({ valor: prov.m.nome, sub: prov.m.uf + ' · você quis dizer?', m: prov.m });
+  }
+  return itens;
+}
+const municipioDoItem = (item) => ({ ibge: item.m.ibge, nome: item.m.nome, uf: item.m.uf });
+
+// Formata e confere CPF / CNPJ ao sair do campo
+function conferirDocumento(valor, tipo) {
+  const v = String(valor || '').trim();
+  if (!v) return { valor: v, aviso: '' };
+  const dg = M.soDigitos(v);
+  const soNumero = !/[a-zà-ú]/i.test(v) && !v.includes('|');
+  if (soNumero && dg.length === 11) return { valor: M.formatarCPF(dg), aviso: M.cpfValido(dg) ? '' : 'Dígito verificador não confere: confira o número.', tipo: 'cpf' };
+  if (soNumero && dg.length === 14) return { valor: M.formatarCNPJ(dg), aviso: M.cnpjValido(dg) ? '' : 'Dígito verificador não confere: confira o número.', tipo: 'cnpj' };
+  const { cpfs, cnpjs } = M.separarDocumentos(v);
+  const ruins = [...cpfs.filter((x) => !M.cpfValido(x)), ...cnpjs.filter((x) => !M.cnpjValido(x))];
+  if (ruins.length) return { valor: v, aviso: `Confira: ${ruins.join(', ')} (dígito verificador não confere).` };
+  if (soNumero && dg.length && dg.length !== (tipo === 'cpf' ? 11 : 14)) return { valor: v, aviso: `${tipo === 'cpf' ? 'O CPF tem 11' : 'O CNPJ tem 14'} números; aqui há ${dg.length}.` };
+  return { valor: v, aviso: '' };
 }
 
 function telaFicha(p, existente) {
@@ -682,7 +867,8 @@ function telaFicha(p, existente) {
   ficha = { d, original: existente, sujo: false, nova };
   const st = statusInfo(d.status);
 
-  const orgaosChips = M.ORGAOS.map((o) => `<label><input type="checkbox" data-orgao="${esc(o)}" ${norm(d.orgao.orgaos).includes(norm(o)) ? 'checked' : ''}>${esc(o)}</label>`).join('');
+  const orgaosMarcados = M.lerOrgaos(d.orgao.orgaos).orgaos;
+  const orgaosChips = M.ORGAOS.map((o) => `<label><input type="checkbox" data-orgao="${esc(o)}" ${orgaosMarcados.includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('');
 
   p.innerHTML = cabecalho(nova ? 'Nova denúncia' : `Denúncia ${esc(d.protocolo)}`,
     nova ? 'O protocolo e o número geral são gerados automaticamente.' : `Nº geral ${d.numero} · registrada em ${dataBR(d.dataRecebimento) || '—'} · última alteração ${new Date(d.atualizadoEm).toLocaleString('pt-BR')}`,
@@ -703,25 +889,26 @@ function telaFicha(p, existente) {
         ${campo('Ano', 'ano', { tipo: 'number', attrs: 'min="2000" max="2100"' })}
         ${campo('Protocolo interno', 'protocolo', { dica: 'Formato 001/26' })}
         ${campo('Data de recebimento', 'dataRecebimento', { tipo: 'date' })}
-        ${campo('Forma de recebimento', 'formaRecebimento', { lista: 'dl-formas' })}
+        ${campo('Forma de recebimento', 'formaRecebimento', { sugestoes: 'formas' })}
         ${campo('Código do denunciante', 'codigoDenunciante', { dica: 'Identificação interna (ex.: 6 - V)' })}
         ${campo('Vínculo com denúncias anteriores', 'vinculos', { classe: 'ocupa2', dica: 'Protocolos separados por | (ex.: 032/20 | 040/20)' })}
         <div class="campo" id="vinculos-links" style="justify-content:flex-end"></div>
         <div class="campo ocupa-tudo"><span>Culturas envolvidas</span><div class="alternavel">
           ${M.CULTURAS.map((c) => `<label><input type="checkbox" data-c="culturas.${c.id}" ${d.culturas[c.id] ? 'checked' : ''}>${c.nome}</label>`).join('')}
         </div></div>
-        ${campo('Outras culturas', 'culturas.outras', { lista: 'dl-outras', dica: 'Ex.: Tabaco, Feijão' })}
+        ${campo('Outras culturas', 'culturas.outras', { sugestoes: 'outras', dica: 'Ex.: Tabaco, Feijão' })}
         ${campo('Espécie / cultivar / preço por kg', 'cultivar', { classe: 'ocupa2' })}
       </div></section>
 
       <section class="cartao"><h3>2 · Denunciado</h3><div class="corpo grade g3">
         ${campo('Nome do infrator', 'denunciado.nome')}
-        ${campo('Empresa', 'denunciado.empresa', { lista: 'dl-empresas' })}
-        ${campo('CNPJ / CPF', 'denunciado.cnpj', { attrs: 'id="in-cnpj"' })}
+        ${campo('Empresa', 'denunciado.empresa', { sugestoes: 'empresas' })}
         ${campo('Contato (telefone)', 'denunciado.contato')}
+        ${campo('CPF', 'denunciado.cpf', { attrs: 'data-doc="cpf" placeholder="000.000.000-00"', dica: '' })}
+        ${campo('CNPJ', 'denunciado.cnpj', { attrs: 'data-doc="cnpj" placeholder="00.000.000/0000-00"', dica: '' })}
         <label class="campo"><span>Coordenadas</span><div class="entrada-com-botao"><input data-c="denunciado.coordenadas" value="${esc(d.denunciado.coordenadas)}" placeholder="28°02'20.5&quot;S 54°19'15.1&quot;W"><button class="btn" type="button" id="btn-mapa" title="Abrir no Google Maps">${ICONE.mapa}</button></div><span class="dica" id="coord-dica"></span></label>
         <div class="campo ocupa2"><span>Município(s) — lista oficial do IBGE</span>
-          <div class="mun-caixa" id="mun-caixa"><span id="mun-chips"></span><input id="mun-busca" list="dl-ibge" placeholder="Digite o nome e escolha na lista…" autocomplete="off"></div>
+          <div class="mun-caixa" id="mun-caixa"><span id="mun-chips"></span><input id="mun-busca" placeholder="Digite o nome e escolha na lista…" autocomplete="off"></div>
           <span class="dica" id="mun-dica"></span></div>
         ${campo('Localidade / distrito', 'denunciado.localidade', { dica: 'Distrito, linha, comunidade ou interior' })}
         ${campo('Endereço / referência', 'denunciado.endereco', { tipo: 'textarea', classe: 'ocupa2', linhas: 2 })}
@@ -729,29 +916,25 @@ function telaFicha(p, existente) {
       </div></section>
 
       <section class="cartao"><h3>3 · Andamento</h3><div class="corpo grade g3">
-        ${campo('Próxima ação', 'proximaAcao', { classe: 'ocupa2', lista: 'dl-acoes', dica: 'O que precisa ser feito a seguir' })}
+        ${campo('Próxima ação', 'proximaAcao', { classe: 'ocupa2', sugestoes: 'acoes', dica: 'O que precisa ser feito a seguir' })}
         ${campo('Data da próxima ação', 'dataProximaAcao', { tipo: 'date', dica: 'Aparece no painel como lembrete' })}
         ${campo('Investigação privada APASSUL', 'investigacaoPrivada', { classe: 'ocupa2', dica: 'Ex.: 2025 | soja' })}
         ${campo('Etapa (opcional)', 'etapa', { tipo: 'select', opcoes: ['', ...M.ETAPAS] })}
       </div></section>
 
-      <section class="cartao"><h3>4 · Parceiros fiscalizadores <small>Abrasem, CLB, GDM, Bayer…</small></h3><div class="corpo grade g3">
-        ${campo('Parceiro / status', 'parceiros.status', { lista: 'dl-parceiros' })}
-        ${campo('Protocolo do parceiro', 'parceiros.protocolo')}
-        ${campo('Datas de envio', 'parceiros.datasEnvio', { dica: 'Livre: ex. GDM: 12/02/2025 | DICRAB: 08/08/2025' })}
-        ${campo('Resumo', 'parceiros.resumo')}
-        ${campo('Volume apreendido', 'parceiros.volume')}
-        ${campo('Status atual', 'parceiros.situacao', { lista: 'dl-par-situacao' })}
+      <section class="cartao"><h3>4 · Parceiros fiscalizadores <small>${M.PARCEIROS.join(', ')}</small></h3><div class="corpo">
+        <div id="lista-parceiros" class="lista-parceiros"></div>
+        <button class="btn" type="button" id="btn-add-parceiro">${ICONE.mais}Adicionar parceiro</button>
       </div></section>
 
       <section class="cartao"><h3>5 · Órgãos fiscalizadores</h3><div class="corpo grade g3">
-        <div class="campo ocupa-tudo"><span>Órgãos acionados</span><div class="alternavel" id="chips-orgaos">${orgaosChips}</div></div>
-        ${campo('Órgãos (texto)', 'orgao.orgaos', { dica: 'Preenchido pelos botões acima; pode editar' })}
+        <div class="campo ocupa2"><span>Órgãos acionados</span><div class="alternavel" id="chips-orgaos">${orgaosChips}</div><span class="dica">Clique para marcar um ou mais</span></div>
+        ${campo('Operação', 'orgao.operacao', { sugestoes: 'operacoes', dica: 'Ex.: Semente Segura III' })}
         ${campo('Protocolo MAPA', 'orgao.protocoloMapa', { dica: 'Ex.: 21210.002230/2022-21' })}
         ${campo('Datas de envio', 'orgao.datasEnvio', { dica: 'Use dd/mm/aaaa' })}
         ${campo('Situação no órgão', 'orgao.situacao', { tipo: 'select', opcoes: ['', ...M.SITUACAO_ORGAO] })}
         ${campo('Data de retorno', 'orgao.dataRetorno', { tipo: 'date' })}
-        ${campo('Resumo do retorno', 'orgao.resumo', { lista: 'dl-resumos' })}
+        ${campo('Resumo do retorno', 'orgao.resumo', { sugestoes: 'resumos' })}
         ${campo('Retorno recebido', 'orgao.retorno', { tipo: 'textarea', classe: 'ocupa2', linhas: 3 })}
         ${campo('Volume apreendido', 'orgao.volume')}
         ${campo('Observação', 'orgao.observacao', { tipo: 'textarea', classe: 'ocupa-tudo', linhas: 2 })}
@@ -765,7 +948,7 @@ function telaFicha(p, existente) {
         <button class="btn primario" id="btn-salvar">${ICONE.salvar}Salvar (Ctrl+S)</button>
         <button class="btn" id="btn-cancelar">Cancelar</button>
         <span class="estado" id="estado-salvo">${nova ? 'Nova denúncia — ainda não salva' : 'Sem alterações'}</span>
-        ${nova ? '' : '<button class="btn perigo" id="btn-excluir" style="margin-left:auto">Excluir</button>'}
+        ${nova || !ehAdmin() ? '' : '<button class="btn perigo" id="btn-excluir" style="margin-left:auto">Excluir</button>'}
       </div>
     </div>
 
@@ -775,15 +958,10 @@ function telaFicha(p, existente) {
       ${nova ? '' : `<section class="cartao"><h3>Histórico</h3><div class="corpo"><ul class="historico">${(d.historico || []).slice().reverse().map((h) => `<li><time>${new Date(h.quando).toLocaleString('pt-BR')} · ${esc(h.usuario || '')}</time>${esc(h.texto)}</li>`).join('')}</ul></div></section>`}
     </aside>
   </div>
-  ${datalist('dl-formas', [...M.FORMAS, ...denuncias.map((x) => x.formaRecebimento)])}
-  ${datalist('dl-outras', denuncias.map((x) => x.culturas.outras).filter((x) => x && x !== 'Outras'))}
-  ${datalist('dl-empresas', denuncias.map((x) => x.denunciado.empresa))}
-  <datalist id="dl-ibge">${DATALIST_IBGE}</datalist>
-  ${datalist('dl-acoes', ['Investigar', 'Contatar potencial vendedor em fevereiro', 'Contatar potencial vendedor em julho', 'Cobrar MAPA', 'Encaminhar SEAPI', 'Revisitar', 'Definir melhor endereçamento', 'Verificar com o denunciante'])}
-  ${datalist('dl-parceiros', [...M.PARCEIROS, ...denuncias.map((x) => x.parceiros.status).filter((x) => x && x.length < 40)])}
-  ${datalist('dl-par-situacao', denuncias.map((x) => x.parceiros.situacao).filter((x) => x && x.length < 40))}
-  ${datalist('dl-resumos', [...M.RESUMOS_RETORNO, ...denuncias.map((x) => x.orgao.resumo)])}
   </div>`;
+
+  const fontes = fontesSugestoes();
+  $$('[data-sug]', p).filter((inp) => !inp.closest('#lista-parceiros')).forEach((inp) => autocompletar(inp, { fonte: fontes[inp.dataset.sug] }));
 
   const form = $('#form-ficha');
   const marcarSujo = () => {
@@ -792,9 +970,54 @@ function telaFicha(p, existente) {
     e.textContent = 'Alterações não salvas';
     e.classList.add('sujo');
   };
+  // ---- parceiros: um bloco por parceiro ----
+  const blocoParceiro = (x, i) => {
+    const pre = `parceiros.${i}.`;
+    const nomeSel = `<select data-c="${pre}parceiro" class="sel-parceiro"><option value="">Escolha o parceiro…</option>${M.PARCEIROS.map((n) => `<option ${n === x.parceiro ? 'selected' : ''}>${esc(n)}</option>`).join('')}${x.parceiro && !M.PARCEIROS.includes(x.parceiro) ? `<option selected>${esc(x.parceiro)}</option>` : ''}</select>`;
+    return `<div class="bloco-parceiro" data-i="${i}">
+      <div class="bloco-topo"><span class="num-bloco">${i + 1}</span>${nomeSel}<button type="button" class="btn pequeno perigo tirar-parceiro" title="Remover este parceiro">Remover</button></div>
+      <div class="grade g3">
+        ${campo('Protocolo do parceiro', pre + 'protocolo')}
+        ${campo('Datas de envio', pre + 'datasEnvio', { dica: 'Use dd/mm/aaaa' })}
+        ${campo('Situação no parceiro', pre + 'situacao', { tipo: 'select', opcoes: ['', ...M.SITUACAO_ORGAO] })}
+        ${campo('Data de retorno', pre + 'dataRetorno', { tipo: 'date' })}
+        ${campo('Resumo do retorno', pre + 'resumo', { sugestoes: 'resumos' })}
+        ${campo('Volume apreendido', pre + 'volume')}
+        ${campo('Retorno recebido', pre + 'retorno', { tipo: 'textarea', classe: 'ocupa2', linhas: 2 })}
+        ${campo('Observação', pre + 'observacao', { tipo: 'textarea', linhas: 2 })}
+      </div></div>`;
+  };
+  const desenharParceiros = () => {
+    const lista = ficha.d.parceiros;
+    const caixa = $('#lista-parceiros');
+    caixa.innerHTML = lista.length ? lista.map(blocoParceiro).join('') : '<div class="vazio pequeno">Nenhum parceiro acionado nesta denúncia.</div>';
+    $$('[data-sug]', caixa).forEach((inp) => autocompletar(inp, { fonte: fontes[inp.dataset.sug] }));
+    $$('.tirar-parceiro', caixa).forEach((b) => b.addEventListener('click', async () => {
+      const i = +b.closest('.bloco-parceiro').dataset.i;
+      const x = lista[i];
+      const temDados = Object.entries(x).some(([k, v]) => k !== 'parceiro' && v);
+      if (temDados && !(await confirmar(`Remover ${x.parceiro || 'este parceiro'}?`, 'Os dados preenchidos neste bloco serão apagados ao salvar.', 'Remover', true))) return;
+      lista.splice(i, 1);
+      marcarSujo(); desenharParceiros(); atualizarLaterais();
+    }));
+    const usados = new Set(lista.map((x) => x.parceiro));
+    $('#btn-add-parceiro').innerHTML = `${ICONE.mais}${lista.length ? 'Adicionar outro parceiro' : 'Adicionar parceiro'}`;
+    $('#btn-add-parceiro').disabled = M.PARCEIROS.every((n) => usados.has(n));
+  };
+  if (!Array.isArray(ficha.d.parceiros)) ficha.d.parceiros = M.converterParceiros(ficha.d.parceiros);
+  $('#btn-add-parceiro').addEventListener('click', () => {
+    ficha.d.parceiros.push(M.novoParceiro());
+    marcarSujo(); desenharParceiros();
+    const blocos = $$('.bloco-parceiro');
+    const ult = blocos[blocos.length - 1];
+    ult.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    $('.sel-parceiro', ult).focus();
+  });
+  desenharParceiros();
+
   form.addEventListener('input', (e) => {
     const el = e.target;
-    if (el.dataset.orgao !== undefined) return;
+    if (el.dataset.orgao !== undefined || el.id === 'mun-busca') return;
     if (!el.dataset.c) return;
     let v = el.type === 'checkbox' ? el.checked : el.value;
     if (el.dataset.c === 'ano') v = parseInt(v, 10) || null;
@@ -805,28 +1028,38 @@ function telaFicha(p, existente) {
       el.style.background = s.cor; el.style.color = s.texto;
       $('#desc-status').textContent = s.desc;
     }
-    if (el.dataset.c === 'orgao.orgaos') $$('[data-orgao]').forEach((c) => { c.checked = norm(v).includes(norm(c.dataset.orgao)); });
     atualizarLaterais();
   });
   form.addEventListener('change', (e) => {
-    const el = e.target;
-    if (el.dataset.orgao === undefined) return;
-    const atuais = ficha.d.orgao.orgaos && ficha.d.orgao.orgaos !== 'x'
-      ? ficha.d.orgao.orgaos.split(/\s*\|\s*/).filter(Boolean) : [];
-    let nova = atuais.filter((t) => norm(t) !== norm(el.dataset.orgao));
-    if (el.checked && !atuais.some((t) => norm(t).includes(norm(el.dataset.orgao)))) nova.push(el.dataset.orgao);
-    if (!el.checked) nova = nova.map((t) => t.replace(new RegExp(el.dataset.orgao.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '').trim()).filter(Boolean);
-    ficha.d.orgao.orgaos = nova.join(' | ');
-    $('[data-c="orgao.orgaos"]').value = ficha.d.orgao.orgaos;
+    if (e.target.dataset.orgao === undefined) return;
+    ficha.d.orgao.orgaos = $$('[data-orgao]', form).filter((c) => c.checked).map((c) => c.dataset.orgao).join(' | ');
     marcarSujo();
+    atualizarLaterais();
   });
-  $('#in-cnpj').addEventListener('blur', (e) => {
-    const dg = M.soDigitos(e.target.value);
-    let f = '';
-    if (dg.length === 14) f = dg.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
-    else if (dg.length === 11) f = dg.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
-    if (f && f !== e.target.value) { e.target.value = f; ficha.d.denunciado.cnpj = f; marcarSujo(); atualizarLaterais(); }
+  // CPF e CNPJ: formata, confere o dígito e troca de campo se digitado no lugar errado
+  const conferirDocs = () => $$('[data-doc]', p).forEach((inp) => {
+    const r = conferirDocumento(inp.value, inp.dataset.doc);
+    const dica = $(`[data-dica-de="denunciado.${inp.dataset.doc}"]`, p);
+    dica.textContent = r.aviso;
+    dica.classList.toggle('aviso-campo', !!r.aviso);
   });
+  $$('[data-doc]', p).forEach((inp) => inp.addEventListener('blur', () => {
+    const tipo = inp.dataset.doc;
+    const r = conferirDocumento(inp.value, tipo);
+    if (r.tipo && r.tipo !== tipo) {
+      const outro = $(`[data-doc="${r.tipo}"]`, p);
+      if (!outro.value.trim()) {
+        outro.value = r.valor; ficha.d.denunciado[r.tipo] = r.valor;
+        inp.value = ''; ficha.d.denunciado[tipo] = '';
+        marcarSujo(); atualizarLaterais(); conferirDocs();
+        avisar(`Isto é um ${r.tipo.toUpperCase()}: passei para o campo ${r.tipo.toUpperCase()}.`);
+        return;
+      }
+    }
+    if (r.valor !== inp.value) { inp.value = r.valor; ficha.d.denunciado[tipo] = r.valor; marcarSujo(); atualizarLaterais(); }
+    conferirDocs();
+  }));
+  conferirDocs();
   $('#btn-mapa').onclick = () => {
     const c = M.lerCoordenadas(ficha.d.denunciado.coordenadas);
     const alvo = c ? `${c.lat.toFixed(6)},${c.lng.toFixed(6)}` : [ficha.d.denunciado.endereco, ficha.d.denunciado.localidade, ficha.d.denunciado.municipio].filter(Boolean).join(', ');
@@ -840,7 +1073,7 @@ function telaFicha(p, existente) {
     if (nova) ir('lista'); else ir('ficha', d.id);
   };
   $('#f-voltar').onclick = () => ir(telaAnteriorAFicha || 'lista');
-  if (!nova) $('#btn-excluir').onclick = async () => {
+  if ($('#btn-excluir')) $('#btn-excluir').onclick = async () => {
     if (!(await confirmar(`Excluir a denúncia ${d.protocolo}?`, 'Ela sai da lista. Uma cópia de segurança é feita antes, e o registro fica guardado na lixeira interna do banco.', 'Excluir', true))) return;
     try {
       await chamar('excluir', d.id);
@@ -875,25 +1108,26 @@ function telaFicha(p, existente) {
       dica.textContent = lista.length ? '' : 'Digite e escolha na lista. Pode adicionar mais de um.';
     }
   };
-  const adicionarMunicipio = () => {
+  const adicionarMunicipio = (m) => {
     const inp = $('#mun-busca');
-    const v = inp.value.trim();
-    if (!v) return;
-    let m = IBGE_POR_ROTULO.get(v);
-    if (!m) {
-      const r = Padronizar.buscarMunicipio(v.replace(/\s+-\s+[A-Z]{2}$/, ''), '');
-      if (!r) { avisar(`“${v}” não está na lista oficial de municípios.`, true); return; }
-      m = r.m;
-      if (r.tipo !== 'exato') avisar(`Entendi como ${Padronizar.rotuloMunicipio(m)}.`);
-    }
     ficha.d.denunciado.municipios = ficha.d.denunciado.municipios || [];
-    if (!ficha.d.denunciado.municipios.some((x) => x.ibge === m.ibge)) ficha.d.denunciado.municipios.push({ ibge: m.ibge, nome: m.nome, uf: m.uf });
+    if (!ficha.d.denunciado.municipios.some((x) => x.ibge === m.ibge)) ficha.d.denunciado.municipios.push(m);
     ficha.d.denunciado.municipio = Padronizar.textoMunicipios(ficha.d.denunciado.municipios);
     inp.value = '';
     marcarSujo(); desenharMunicipios(); atualizarLaterais();
   };
-  $('#mun-busca').addEventListener('change', adicionarMunicipio);
-  $('#mun-busca').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); adicionarMunicipio(); } });
+  autocompletar($('#mun-busca'), {
+    fonte: fonteMunicipios, destacarPrimeiro: true, vazio: 'Nenhum município com esse nome',
+    aoEscolher: (item) => adicionarMunicipio(municipioDoItem(item)),
+  });
+  // Backspace com o campo vazio tira o último município
+  $('#mun-busca').addEventListener('keydown', (e) => {
+    if (e.key === 'Backspace' && !e.target.value && (ficha.d.denunciado.municipios || []).length) {
+      ficha.d.denunciado.municipios.pop();
+      ficha.d.denunciado.municipio = Padronizar.textoMunicipios(ficha.d.denunciado.municipios);
+      marcarSujo(); desenharMunicipios(); atualizarLaterais();
+    }
+  });
   $('#mun-caixa').addEventListener('click', (e) => { if (e.target.id === 'mun-caixa') $('#mun-busca').focus(); });
   desenharMunicipios();
 
@@ -941,7 +1175,9 @@ async function salvarFicha() {
     if (!(await confirmar('Protocolo fora do padrão', `O protocolo “${esc(d.protocolo)}” não está no formato 001/26 (ou 001/2026). Salvar assim mesmo?`, 'Salvar assim'))) return;
   }
   const btn = $('#btn-salvar');
+  if (btn.disabled) return;
   btn.disabled = true;
+  btn.classList.add('carregando');
   try {
     const salvo = await chamar('salvar', d);
     const i = denuncias.findIndex((x) => x.id === salvo.id);
@@ -955,7 +1191,7 @@ async function salvarFicha() {
   } catch (err) {
     avisar(err.message, true);
   } finally {
-    if (btn.isConnected) btn.disabled = false;
+    if (btn.isConnected) { btn.disabled = false; btn.classList.remove('carregando'); }
   }
 }
 
@@ -1010,41 +1246,95 @@ function telaMapa(p) {
 // =====================================================================
 async function telaConfig(p) {
   const est = await chamar('estado');
+  const admin = ehAdmin();
+  const soAdmin = '<p class="so-admin">Somente o administrador pode fazer isto.</p>';
   p.innerHTML = cabecalho('Dados e backup', `Os dados ficam criptografados em: ${esc(est.pasta)}`) + `
   <div class="conteudo">
     <div class="painel-grade">
       <section class="cartao c6"><h3>${ICONE.excel} Importar a planilha antiga</h3><div class="corpo">
-        <p style="margin-top:0;color:var(--texto-2);line-height:1.5">Lê o arquivo <b>00_Protocolo_Denúncias.xlsx</b> (com ou sem senha). A <b>cor</b> de cada protocolo vira a <b>situação</b>, conforme a aba “Legenda cores”. Protocolos sem cor entram como <b>A CLASSIFICAR</b> para vocês revisarem.</p>
-        <button class="btn primario" id="c-importar">Escolher planilha…</button>
+        <p class="explica">Lê o arquivo <b>00_Protocolo_Denúncias.xlsx</b> (com ou sem senha). A <b>cor</b> de cada protocolo vira a <b>situação</b>, conforme a aba “Legenda cores”. Protocolos sem cor entram como <b>A CLASSIFICAR</b> para vocês revisarem.</p>
+        ${admin ? '<button class="btn primario" id="c-importar">Escolher planilha…</button>' : soAdmin}
       </div></section>
       <section class="cartao c6"><h3>${ICONE.excel} Exportar para Excel</h3><div class="corpo">
-        <p style="margin-top:0;color:var(--texto-2);line-height:1.5">Gera uma planilha com todas as denúncias, com a situação escrita e pintada. Útil para enviar relatórios ou guardar uma cópia fora do sistema. <b>Atenção:</b> o arquivo exportado não tem senha.</p>
+        <p class="explica">Gera uma planilha com todas as denúncias, com a situação escrita e pintada. Útil para relatórios ou para guardar uma cópia fora do sistema. <b>Atenção:</b> o arquivo exportado não tem senha.</p>
         <button class="btn" id="c-exportar">Exportar tudo…</button>
       </div></section>
       <section class="cartao c6"><h3>Cópias de segurança</h3><div class="corpo">
-        <p style="margin-top:0;color:var(--texto-2);line-height:1.5">O sistema faz uma cópia automática por dia (guarda as últimas 60) e também antes de importar, excluir ou trocar a senha. As cópias usam a mesma senha. Recomendado: copiar a pasta de vez em quando para um pendrive ou nuvem.</p>
-        <div style="display:flex;gap:8px"><button class="btn" id="c-backup">Fazer cópia agora</button><button class="btn" id="c-pasta">Abrir pasta dos dados</button></div>
+        <p class="explica">O sistema faz uma cópia automática por dia (guarda as últimas 60) e também antes de importar, excluir, padronizar ou restaurar. Recomendado: copiar a pasta dos dados de vez em quando para um pendrive ou nuvem.</p>
+        <div class="linha-botoes"><button class="btn" id="c-backup">Fazer cópia agora</button><button class="btn" id="c-pasta">Abrir pasta dos dados</button>${admin ? '<button class="btn" id="c-restaurar">Restaurar uma cópia…</button>' : ''}</div>
       </div></section>
-      <section class="cartao c6"><h3>Trocar senha</h3><div class="corpo grade g3">
-        <label class="campo"><span>Senha atual</span><input type="password" id="s-atual"></label>
-        <label class="campo"><span>Nova senha</span><input type="password" id="s-nova"></label>
-        <label class="campo"><span>Repita a nova</span><input type="password" id="s-nova2"></label>
-        <div><button class="btn" id="c-senha">Trocar senha</button></div>
+      <section class="cartao c6"><h3>Minha senha <small>${esc(usuario.nome)} · ${esc(usuario.login)}</small></h3><div class="corpo">
+        <form class="grade g3" id="form-minha-senha" autocomplete="off">
+          <label class="campo"><span>Senha atual</span><input type="password" id="s-atual"></label>
+          <label class="campo"><span>Nova senha</span><input type="password" id="s-nova"></label>
+          <label class="campo"><span>Repita a nova</span><input type="password" id="s-nova2"></label>
+          <div><button class="btn" id="c-senha" type="submit">Trocar minha senha</button></div>
+        </form>
       </div></section>
       <section class="cartao c12"><h3>Significado das situações</h3><div class="corpo">
         <table class="legenda-tabela">${M.STATUS.map((s) => `<tr><td>${chip(s.id)}</td><td>${esc(s.desc)}</td><td class="fraco" style="color:var(--texto-3)">${denuncias.filter((d) => d.status === s.id).length} denúncia(s)</td></tr>`).join('')}</table>
       </div></section>
     </div>
   </div>`;
-  $('#c-importar').onclick = importar;
-  $('#c-exportar').onclick = () => exportar(null);
-  $('#c-backup').onclick = async () => { try { await chamar('fazerBackup'); avisar('Cópia de segurança criada.'); } catch (e) { avisar(e.message, true); } };
+  if ($('#c-importar')) $('#c-importar').onclick = (e) => ocupado(e.currentTarget, importar);
+  $('#c-exportar').onclick = (e) => ocupado(e.currentTarget, () => exportar(null));
+  $('#c-backup').onclick = (e) => ocupado(e.currentTarget, async () => { try { await chamar('fazerBackup'); avisar('Cópia de segurança criada.'); } catch (err) { avisar(err.message, true); } });
   $('#c-pasta').onclick = () => chamar('abrirPasta');
-  $('#c-senha').onclick = async () => {
-    const a = $('#s-atual').value, n = $('#s-nova').value, n2 = $('#s-nova2').value;
-    if (n !== n2) return avisar('As novas senhas não conferem.', true);
-    try { await chamar('trocarSenha', a, n); avisar('Senha alterada.'); $$('#s-atual,#s-nova,#s-nova2').forEach((i) => { i.value = ''; }); } catch (e) { avisar(e.message, true); }
-  };
+  if ($('#c-restaurar')) $('#c-restaurar').onclick = (e) => ocupado(e.currentTarget, restaurarCopia);
+  $('#form-minha-senha').addEventListener('submit', (e) => {
+    e.preventDefault();
+    ocupado($('#c-senha'), async () => {
+      const a = $('#s-atual').value, n = $('#s-nova').value, n2 = $('#s-nova2').value;
+      if (!a || !n) return avisar('Preencha a senha atual e a nova.', true);
+      if (n !== n2) return avisar('As novas senhas não conferem.', true);
+      try {
+        usuario = await chamar('trocarSenha', a, n);
+        avisar('Senha alterada.');
+        $$('#s-atual,#s-nova,#s-nova2').forEach((i) => { i.value = ''; });
+      } catch (err) { avisar(err.message, true); }
+    });
+  });
+}
+
+const MOTIVOS_BACKUP = {
+  diario: 'Automática do dia', manual: 'Feita manualmente', 'antes-importar': 'Antes de importar', 'antes-excluir': 'Antes de excluir',
+  'antes-padronizar': 'Antes de padronizar', 'antes-restaurar': 'Antes de restaurar', 'antes-troca-senha': 'Antes de trocar a senha',
+  'antes-usuarios': 'Antes da atualização para usuários', 'antes-recuperar-acesso': 'Antes de recuperar acesso',
+};
+
+async function restaurarCopia() {
+  let lista;
+  try { lista = await chamar('listarBackups'); } catch (err) { return avisar(err.message, true); }
+  if (!lista.length) return avisar('Ainda não há cópias de segurança.', true);
+  const r = await dialogo({
+    titulo: 'Restaurar uma cópia de segurança', largura: 640,
+    html: `<p style="margin-top:0">As <b>denúncias</b> voltam a ficar como estavam na data escolhida. Usuários e senhas atuais <b>não mudam</b>. Antes, é feita uma cópia do estado atual (dá para desfazer).</p>
+      <div class="lista-escolha">${lista.map((b, i) => `<label class="opcao-escolha"><input type="radio" name="arquivo" value="${esc(b.arquivo)}" ${i === 0 ? 'checked' : ''}>
+        <span class="quando">${new Date(b.quando).toLocaleString('pt-BR')}</span><span class="motivo">${esc(MOTIVOS_BACKUP[b.motivo] || b.motivo || '—')}</span><span class="tam">${(b.tamanho / 1024).toFixed(0)} KB</span></label>`).join('')}</div>`,
+    botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: 'Restaurar esta cópia', valor: true, classe: 'perigo' }],
+  });
+  if (!r.valor || !r.campos.arquivo) return;
+  let cred = null;
+  for (;;) {
+    try {
+      const res = await aguarde('Restaurando a cópia…', () => chamar('restaurarBackup', r.campos.arquivo, cred));
+      await carregar();
+      avisar(`Cópia restaurada: ${res.total} denúncias.`);
+      ir('painel');
+      return;
+    } catch (err) {
+      if (!['PEDIR_SENHA_V1', 'PEDIR_SENHA_V2', 'SENHA'].includes(err.codigo)) return avisar(err.message, true);
+      const v1 = err.codigo === 'PEDIR_SENHA_V1' || (err.codigo === 'SENHA' && cred && !cred.login);
+      const f = await dialogo({
+        titulo: 'Senha da época', html: `<p style="margin-top:0">${esc(err.codigo === 'SENHA' ? 'Senha incorreta. Tente de novo.' : err.message)}</p>
+          ${v1 ? '' : '<label class="campo"><span>Usuário</span><input name="login" class="entrada"></label><div style="height:10px"></div>'}
+          <label class="campo"><span>Senha</span><input name="senha" type="password" class="entrada"></label>`,
+        botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: 'Abrir a cópia', valor: true, classe: 'primario' }],
+      });
+      if (!f.valor) return;
+      cred = { senha: f.campos.senha, login: f.campos.login };
+    }
+  }
 }
 
 async function importar() {
@@ -1055,7 +1345,7 @@ async function importar() {
     let previa;
     for (;;) {
       try {
-        previa = await chamar('importarPlanilha', arquivo, senha, 'previa');
+        previa = await aguarde('Lendo a planilha…', () => chamar('importarPlanilha', arquivo, senha, 'previa'));
         break;
       } catch (err) {
         if (err.codigo !== 'SENHA') throw err;
@@ -1071,18 +1361,19 @@ async function importar() {
     const rs = previa.resumo;
     const linhas = M.STATUS.filter((s) => rs.porStatus[s.id]).map((s) => `<tr><td style="padding:3px 8px 3px 0">${chip(s.id)}</td><td style="text-align:right">${rs.porStatus[s.id]}</td></tr>`).join('');
     const botoes = [{ rotulo: 'Cancelar', valor: null }];
-    if (denuncias.length) botoes.push({ rotulo: 'Acrescentar só as novas', valor: 'acrescentar' });
+    if (denuncias.length) botoes.push({ rotulo: 'Acrescentar só as novas', valor: 'acrescentar', classe: 'primario' });
     botoes.push({ rotulo: denuncias.length ? 'Substituir tudo' : 'Importar', valor: 'substituir', classe: denuncias.length ? 'perigo' : 'primario' });
     const r = await dialogo({
       titulo: `Encontradas ${rs.total} denúncias`,
       html: `<table>${linhas}</table>
         ${rs.aConferir ? `<p>${rs.aConferir} ficarão marcadas para conferência (sem cor ou cor fora da legenda).</p>` : ''}
         ${rs.colunasNaoEncontradas.length ? `<p style="color:var(--alerta)">Colunas não encontradas: ${esc(rs.colunasNaoEncontradas.join(', '))}</p>` : ''}
-        ${denuncias.length ? `<p><b>Já existem ${denuncias.length} denúncias no sistema.</b> “Substituir tudo” apaga as atuais (com cópia de segurança antes). “Acrescentar” só inclui protocolos que ainda não existem.</p>` : ''}`,
+        ${denuncias.length ? `<p><b>Já existem ${denuncias.length} denúncias no sistema.</b> “Acrescentar” só inclui protocolos que ainda não existem e <b>mantém</b> tudo o que já foi editado e padronizado. “Substituir tudo” apaga as atuais e volta ao que está na planilha (com cópia de segurança antes).</p>` : ''}`,
       botoes,
     });
     if (!r.valor) return;
-    const res = await chamar('importarPlanilha', arquivo, senha, r.valor);
+    if (r.valor === 'substituir' && denuncias.length && !(await confirmar('Substituir tudo?', `As ${denuncias.length} denúncias atuais, com as edições e padronizações feitas no sistema, serão trocadas pelo conteúdo da planilha. Uma cópia de segurança é feita antes.`, 'Substituir tudo', true))) return;
+    const res = await aguarde('Importando…', () => chamar('importarPlanilha', arquivo, senha, r.valor));
     await carregar();
     avisar(r.valor === 'acrescentar' ? `${res.resumo.acrescentadas} denúncias acrescentadas.` : `${denuncias.length} denúncias importadas.`);
     ir('painel');
@@ -1100,14 +1391,133 @@ async function exportar(ids) {
   }
 }
 
+// =====================================================================
+//  USUÁRIOS (somente administrador)
+// =====================================================================
+function senhaProvisoria() {
+  const letras = 'abcdefghjkmnpqrstuvwxyz', nums = '23456789';
+  const r = crypto.getRandomValues(new Uint8Array(8));
+  return [...r.slice(0, 4)].map((x) => letras[x % letras.length]).join('') + '-' + [...r.slice(4)].map((x) => nums[x % nums.length]).join('');
+}
+
+async function telaUsuarios(p) {
+  if (!ehAdmin()) { ir('painel'); return; }
+  let lista;
+  try { lista = await chamar('listarUsuarios'); } catch (err) { avisar(err.message, true); return; }
+  const ordenados = lista.slice().sort((a, b) => (b.ativo - a.ativo) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  p.innerHTML = cabecalho('Usuários', 'Cada pessoa entra com o seu usuário e senha. O histórico das denúncias mostra quem fez cada alteração.') + `
+  <div class="conteudo">
+    <div class="painel-grade">
+      <section class="cartao c8"><h3>Pessoas com acesso <small>${lista.filter((u) => u.ativo).length} ativa(s)</small></h3>
+        <table class="tabela tabela-usuarios"><thead><tr><th>Nome</th><th>Usuário</th><th>Perfil</th><th>Situação</th><th></th></tr></thead><tbody>
+        ${ordenados.map((u) => `<tr data-id="${u.id}" class="${u.ativo ? '' : 'inativo'}">
+          <td><b>${esc(u.nome)}</b>${u.id === usuario.id ? ' <span class="marcador">você</span>' : ''}</td>
+          <td class="mono">${esc(u.login)}</td>
+          <td>${u.perfil === 'admin' ? '<span class="marcador destaque">Administrador</span>' : '<span class="marcador">Editor</span>'}</td>
+          <td>${!u.ativo ? '<span class="marcador perigo">Desativado</span>' : u.trocarSenha ? '<span class="marcador aviso" title="Ainda não trocou a senha provisória">Senha provisória</span>' : '<span class="fraco">Ativo</span>'}</td>
+          <td class="acoes-linha">
+            <button class="btn pequeno u-editar">Editar</button>
+            <button class="btn pequeno u-senha">${u.ativo ? 'Redefinir senha' : 'Reativar'}</button>
+            ${u.ativo && u.id !== usuario.id ? '<button class="btn pequeno perigo u-desativar">Desativar</button>' : ''}
+          </td></tr>`).join('')}
+        </tbody></table>
+      </section>
+      <section class="cartao c4"><h3>Novo usuário</h3><div class="corpo">
+        <form id="form-novo-usuario" class="grade" autocomplete="off">
+          <label class="campo"><span>Nome</span><input name="nome" placeholder="Ex.: Maria Silva"></label>
+          <label class="campo"><span>Usuário (para entrar)</span><input name="login" placeholder="Ex.: maria" autocapitalize="off" spellcheck="false"><span class="dica">Letras e números, sem espaços</span></label>
+          <div class="campo"><span>Perfil</span>
+            <div class="perfis">
+              <label class="perfil-opcao"><input type="radio" name="perfil" value="editor" checked><div><b>Editor</b><small>Registra, edita e padroniza denúncias.</small></div></label>
+              <label class="perfil-opcao"><input type="radio" name="perfil" value="admin"><div><b>Administrador</b><small>Tudo do editor + exclui denúncias, importa a planilha, restaura cópias e cuida dos usuários.</small></div></label>
+            </div></div>
+          <label class="campo"><span>Senha provisória</span><div class="entrada-com-botao"><input name="senha" class="mono"><button class="btn" type="button" id="u-gerar" title="Gerar outra">Gerar</button></div>
+            <span class="dica">Passe para a pessoa. Ela escolhe a própria senha no primeiro acesso.</span></label>
+          <div><button class="btn primario" type="submit" id="u-criar">${ICONE.mais}Criar usuário</button></div>
+        </form>
+      </div></section>
+      <section class="cartao c12"><h3>Código de recuperação do administrador</h3><div class="corpo linha-botoes">
+        <p class="explica" style="margin:0;flex:1">Se um administrador esquecer a senha, o código impresso na configuração permite escolher uma nova (tela de entrada → “Esqueci a senha”). Perdeu o papel? Gere um novo: o anterior deixa de valer.</p>
+        <button class="btn" id="u-codigo">Gerar novo código…</button>
+      </div></section>
+    </div>
+  </div>`;
+
+  const form = $('#form-novo-usuario');
+  form.senha.value = senhaProvisoria();
+  $('#u-gerar').onclick = () => { form.senha.value = senhaProvisoria(); };
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    ocupado($('#u-criar'), async () => {
+      try {
+        const u = await chamar('criarUsuario', { nome: form.nome.value, login: form.login.value, perfil: form.perfil.value, senha: form.senha.value });
+        await dialogo({
+          titulo: 'Usuário criado',
+          html: `<p style="margin-top:0">Passe estes dados para <b>${esc(u.nome)}</b>:</p>
+            <div class="dados-acesso"><div><span>Usuário</span><b class="mono">${esc(u.login)}</b></div><div><span>Senha provisória</span><b class="mono">${esc(form.senha.value)}</b></div></div>
+            <p>No primeiro acesso o sistema pede para a pessoa escolher a própria senha.</p>`,
+        });
+        telaUsuarios(p);
+      } catch (err) { avisar(err.message, true); }
+    });
+  });
+
+  $$('tr[data-id]', p).forEach((tr) => {
+    const u = lista.find((x) => x.id === tr.dataset.id);
+    $('.u-editar', tr).onclick = async () => {
+      const r = await dialogo({
+        titulo: `Editar ${u.nome}`,
+        html: `<div class="grade"><label class="campo"><span>Nome</span><input name="nome" class="entrada" value="${esc(u.nome)}"></label>
+          <label class="campo"><span>Perfil</span><select name="perfil" class="entrada"><option value="editor" ${u.perfil === 'editor' ? 'selected' : ''}>Editor</option><option value="admin" ${u.perfil === 'admin' ? 'selected' : ''}>Administrador</option></select></label>
+          <p class="fraco" style="margin:0">O nome de usuário (<b class="mono">${esc(u.login)}</b>) não muda.</p></div>`,
+        botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: 'Salvar', valor: true, classe: 'primario' }],
+        validar: async (c) => {
+          try { await chamar('alterarUsuario', u.id, { nome: c.nome, perfil: c.perfil }); return ''; } catch (err) { return err.message; }
+        },
+      });
+      if (!r.valor) return;
+      if (u.id === usuario.id) {
+        const est = await chamar('estado');
+        usuario = est.usuario;
+        $('#quem-nome').textContent = usuario.nome;
+        if (!ehAdmin()) { avisar('Você deixou de ser administrador.'); return entrarNoApp(); }
+      }
+      avisar('Usuário atualizado.');
+      telaUsuarios(p);
+    };
+    $('.u-senha', tr).onclick = async () => {
+      const nova = senhaProvisoria();
+      const r = await dialogo({
+        titulo: u.ativo ? `Redefinir a senha de ${u.nome}` : `Reativar ${u.nome}`,
+        html: `<p style="margin-top:0">${u.id === usuario.id ? 'Esta será a sua nova senha.' : 'A pessoa entra com esta senha provisória e escolhe uma nova no primeiro acesso.'}</p>
+          <label class="campo"><span>${u.id === usuario.id ? 'Nova senha' : 'Senha provisória'}</span><input name="senha" class="entrada mono" value="${u.id === usuario.id ? '' : nova}"></label>`,
+        botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: u.ativo ? 'Redefinir' : 'Reativar', valor: true, classe: 'primario' }],
+        validar: async (c) => {
+          try { await chamar('redefinirSenha', u.id, c.senha); return ''; } catch (err) { return err.message; }
+        },
+      });
+      if (!r.valor) return;
+      avisar(u.ativo ? 'Senha redefinida.' : 'Usuário reativado.');
+      telaUsuarios(p);
+    };
+    if ($('.u-desativar', tr)) $('.u-desativar', tr).onclick = async () => {
+      if (!(await confirmar(`Desativar ${u.nome}?`, 'A pessoa deixa de conseguir entrar. O nome continua no histórico das denúncias. Dá para reativar depois.', 'Desativar', true))) return;
+      try { await chamar('alterarUsuario', u.id, { ativo: false }); avisar('Usuário desativado.'); telaUsuarios(p); } catch (err) { avisar(err.message, true); }
+    };
+  });
+
+  $('#u-codigo').onclick = async () => {
+    if (!(await confirmar('Gerar novo código de recuperação?', 'O código anterior deixa de valer. O novo aparece uma única vez, para imprimir ou anotar.', 'Gerar novo código'))) return;
+    try { await mostrarCodigoRecuperacao(await chamar('novoCodigoRecuperacao')); } catch (err) { avisar(err.message, true); }
+  };
+}
+
 
 // =====================================================================
 //  PADRONIZAR (municípios pela lista do IBGE, empresas, infratores, CPF no nome)
 // =====================================================================
 /* global Padronizar */
 let padronizacao = { ignorados: [] };
-const IBGE_POR_ROTULO = new Map(Padronizar.LISTA.map(([ibge, nome, uf, lat, lng]) => [`${nome} - ${uf}`, { ibge, nome, uf, lat, lng }]));
-const DATALIST_IBGE = [...IBGE_POR_ROTULO.keys()].map((k) => `<option value="${esc(k)}">`).join('');
 
 function pendenciasPadronizar() {
   const ign = new Set(padronizacao.ignorados || []);
@@ -1207,7 +1617,7 @@ function telaPadronizar(p, aba = 'municipios') {
     ['municipios', 'Municípios', nMun],
     ['empresas', 'Empresas', pend.empresas.length],
     ['infratores', 'Infratores', pend.infratores.length],
-    ['documentos', 'CPF/CNPJ no nome', pend.documentos.length],
+    ['documentos', 'CPF/CNPJ/telefone no nome', pend.documentos.length],
   ];
   p.innerHTML = cabecalho('Padronizar nomes', 'Nada muda sem a sua confirmação. Antes de cada aplicação é feita uma cópia de segurança, e a grafia antiga fica registrada no histórico de cada denúncia.') + `
   <div class="conteudo">
@@ -1232,7 +1642,7 @@ function telaPadronizar(p, aba = 'municipios') {
           const [rot, cls] = ROTULO_TIPO_MUN[x.analise ? x.analise.tipo : 'nao'];
           return `<tr data-i="${i}">
             <td><div class="original">${esc(x.texto.length > 140 ? x.texto.slice(0, 140) + '…' : x.texto)}</div><div class="fraco">${x.ds.length} denúncia(s) · <span class="marcador ${cls}">${rot}</span></div></td>
-            <td><div class="mun-caixa pequena"><span class="chips-sug"></span><input class="add-mun" list="dl-ibge" placeholder="incluir…" autocomplete="off"></div></td>
+            <td><div class="mun-caixa pequena"><span class="chips-sug"></span><input class="add-mun" placeholder="incluir…" autocomplete="off"></div></td>
             <td><input class="entrada loc" value="${esc(x.analise ? x.analise.localidade : '')}" placeholder="—"></td>
             <td class="acoes-linha"><button class="btn pequeno primario aplicar">Aplicar</button><button class="btn pequeno ign" title="Deixar como está e não mostrar mais">Manter</button></td>
           </tr>`;
@@ -1243,14 +1653,13 @@ function telaPadronizar(p, aba = 'municipios') {
         ${pend.porLocal.map((x, i) => `<tr data-l="${i}"><td><b>${esc(x.d.protocolo)}</b><div class="fraco">${esc(nomeDe(x.d))}</div></td><td class="fraco">${esc(x.d.denunciado.coordenadas.slice(0, 60))}</td>
           <td><b>${esc(Padronizar.rotuloMunicipio(x.m))}</b><div class="fraco">sede a ${x.km.toFixed(0)} km</div></td>
           <td class="acoes-linha"><button class="btn pequeno primario aplicar-l">Aplicar</button><button class="btn pequeno ign-l">Ignorar</button></td></tr>`).join('')}
-        </tbody></table><button class="btn" id="pz-local-todos" style="margin-top:10px">Aplicar todas as ${pend.porLocal.length} sugestões</button></div></section>` : ''}
-      <datalist id="dl-ibge">${DATALIST_IBGE}</datalist>`;
+        </tbody></table><button class="btn" id="pz-local-todos" style="margin-top:10px">Aplicar todas as ${pend.porLocal.length} sugestões</button></div></section>` : ''}`;
 
-    if ($('#pz-exatos')) $('#pz-exatos').onclick = async () => {
+    if ($('#pz-exatos')) $('#pz-exatos').onclick = (e) => ocupado(e.currentTarget, async () => {
       const lote = exatos.flatMap((x) => loteMunicipio(x.ds, x.analise.municipios, x.analise.localidade, x.texto));
       await aplicarLote(lote, `${lote.length} denúncia(s) com município padronizado.`);
       recarregar();
-    };
+    });
     // linhas de revisão: cada uma com sua lista editável
     $$('tr[data-i]', corpo).forEach((tr) => {
       const x = revisar[+tr.dataset.i];
@@ -1260,27 +1669,28 @@ function telaPadronizar(p, aba = 'municipios') {
         $$('.chips-sug [data-j]', tr).forEach((b) => b.addEventListener('click', () => { sel.splice(+b.dataset.j, 1); desenhar(); }));
       };
       const add = $('.add-mun', tr);
-      const incluir = () => {
-        const m = IBGE_POR_ROTULO.get(add.value.trim()) || Padronizar.buscarMunicipio(add.value, '')?.m;
-        if (!m) { if (add.value.trim()) avisar('Não está na lista oficial.', true); return; }
-        if (!sel.some((s) => s.ibge === m.ibge)) sel.push({ ibge: m.ibge, nome: m.nome, uf: m.uf });
-        add.value = '';
-        desenhar();
-      };
-      add.addEventListener('change', incluir);
-      add.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); incluir(); } });
+      autocompletar(add, {
+        fonte: fonteMunicipios, destacarPrimeiro: true, vazio: 'Nenhum município com esse nome',
+        aoEscolher: (item) => {
+          const m = municipioDoItem(item);
+          if (!sel.some((s) => s.ibge === m.ibge)) sel.push(m);
+          add.value = '';
+          desenhar();
+        },
+      });
+      $('.mun-caixa', tr).addEventListener('click', (e) => { if (e.target.classList.contains('mun-caixa')) add.focus(); });
       desenhar();
-      $('.aplicar', tr).onclick = async () => {
+      $('.aplicar', tr).onclick = (e) => ocupado(e.currentTarget, async () => {
         if (!sel.length) return avisar('Escolha pelo menos um município da lista, ou clique em “Manter”.', true);
         await aplicarLote(loteMunicipio(x.ds, sel, $('.loc', tr).value.trim(), x.texto), `“${x.texto.slice(0, 40)}” padronizado em ${x.ds.length} denúncia(s).`);
         recarregar();
-      };
-      $('.ign', tr).onclick = async () => { await ignorar('mun:' + x.texto); recarregar(); };
+      });
+      $('.ign', tr).onclick = (e) => ocupado(e.currentTarget, async () => { await ignorar('mun:' + x.texto); recarregar(); });
     });
     $$('tr[data-l]', corpo).forEach((tr) => {
       const x = pend.porLocal[+tr.dataset.l];
-      $('.aplicar-l', tr).onclick = async () => { await aplicarLote(loteMunicipio([x.d], [x.m], '', ''), 'Município definido pela localização.'); recarregar(); };
-      $('.ign-l', tr).onclick = async () => { await ignorar('loc:' + x.d.id); recarregar(); };
+      $('.aplicar-l', tr).onclick = (e) => ocupado(e.currentTarget, async () => { await aplicarLote(loteMunicipio([x.d], [x.m], '', ''), 'Município definido pela localização.'); recarregar(); });
+      $('.ign-l', tr).onclick = (e) => ocupado(e.currentTarget, async () => { await ignorar('loc:' + x.d.id); recarregar(); });
     });
     if ($('#pz-local-todos')) $('#pz-local-todos').onclick = async () => {
       if (!(await confirmar('Aplicar todas as sugestões pela localização?', `${pend.porLocal.length} denúncias vão receber o município da sede mais próxima das coordenadas.`, 'Aplicar todas'))) return;
@@ -1344,7 +1754,7 @@ function telaPadronizar(p, aba = 'municipios') {
         const v = g.variantes[+a.dataset.j];
         abrirListaCom({ ids: new Set(v.ids), rotuloIds: v.valor });
       }));
-      $('.unificar', el).onclick = async () => {
+      $('.unificar', el).onclick = (ev) => ocupado(ev.currentTarget, async () => {
         const r = $('.escolhe:checked', el);
         const escolhida = r?.dataset.j === 'outra' ? outra.value.trim() : g.variantes[+r?.dataset.j]?.valor;
         if (!escolhida) return avisar('Escolha a grafia correta.', true);
@@ -1354,8 +1764,8 @@ function telaPadronizar(p, aba = 'municipios') {
         if (!lote.length) return avisar('Nada a mudar.', true);
         await aplicarLote(lote, `Unificado como “${escolhida}” em ${lote.length} denúncia(s).`);
         recarregar();
-      };
-      $('.naosao', el).onclick = async () => { await ignorar(g.chave); recarregar(); };
+      });
+      $('.naosao', el).onclick = (ev) => ocupado(ev.currentTarget, async () => { await ignorar(g.chave); recarregar(); });
     });
     return;
   }
@@ -1363,11 +1773,11 @@ function telaPadronizar(p, aba = 'municipios') {
   if (aba === 'documentos') {
     const docs = pend.documentos;
     corpo.innerHTML = !docs.length ? '<div class="cartao"><div class="vazio">Nenhum CPF, CNPJ ou telefone misturado no nome do infrator.</div></div>' : `
-      <p class="explica">O número sai do nome e vai para o campo certo (CNPJ/CPF ou Contato). Se o campo já tiver outro número, os dois ficam, separados por “|”.</p>
+      <p class="explica">O número sai do nome e vai para o campo certo (CPF, CNPJ ou Contato). Se o campo já tiver outro número, os dois ficam, separados por “|”.</p>
       <section class="cartao"><table class="tabela tabela-pz"><thead><tr><th style="width:30px"><input type="checkbox" id="doc-todos" checked></th><th>Denúncia</th><th>Nome hoje</th><th>Como fica</th></tr></thead><tbody>
       ${docs.map((x, i) => `<tr><td><input type="checkbox" class="doc" data-i="${i}" checked></td><td><b>${esc(x.d.protocolo)}</b></td>
         <td class="fraco">${esc(x.d.denunciado.nome)}</td>
-        <td><b>${esc(x.s.nome)}</b>${x.s.documentos.length ? `<div class="fraco">CNPJ/CPF: ${esc(x.s.documentos.join(' | '))}</div>` : ''}${x.s.telefones.length ? `<div class="fraco">Contato: ${esc(x.s.telefones.join(' | '))}</div>` : ''}</td></tr>`).join('')}
+        <td><b>${esc(x.s.nome)}</b>${x.s.cpfs.length ? `<div class="fraco">CPF: ${esc(x.s.cpfs.join(' | '))}</div>` : ''}${x.s.cnpjs.length ? `<div class="fraco">CNPJ: ${esc(x.s.cnpjs.join(' | '))}</div>` : ''}${x.s.telefones.length ? `<div class="fraco">Contato: ${esc(x.s.telefones.join(' | '))}</div>` : ''}</td></tr>`).join('')}
       </tbody></table>
       <div class="rodape-tabela"><button class="btn primario" id="doc-aplicar">Aplicar nos marcados</button><button class="btn" id="doc-ignorar">Manter os desmarcados como estão</button></div></section>`;
     if (!docs.length) return;
@@ -1377,18 +1787,19 @@ function telaPadronizar(p, aba = 'municipios') {
       for (const n of novos) if (!partes.some((p) => M.soDigitos(p) === M.soDigitos(n))) partes.push(n);
       return partes.join(' | ');
     };
-    $('#doc-aplicar').onclick = async () => {
+    $('#doc-aplicar').onclick = (ev) => ocupado(ev.currentTarget, async () => {
       const lote = $$('.doc:checked', corpo).map((c) => {
         const { d, s } = docs[+c.dataset.i];
         const campos = { 'denunciado.nome': s.nome };
-        if (s.documentos.length) campos['denunciado.cnpj'] = juntar(d.denunciado.cnpj, s.documentos);
+        if (s.cpfs.length) campos['denunciado.cpf'] = juntar(d.denunciado.cpf, s.cpfs);
+        if (s.cnpjs.length) campos['denunciado.cnpj'] = juntar(d.denunciado.cnpj, s.cnpjs);
         if (s.telefones.length) campos['denunciado.contato'] = juntar(d.denunciado.contato, s.telefones);
         return { id: d.id, campos, texto: `CPF/CNPJ/telefone retirado do nome: “${d.denunciado.nome}” → “${s.nome}”` };
       });
       if (!lote.length) return avisar('Nenhuma linha marcada.', true);
       await aplicarLote(lote);
       recarregar();
-    };
+    });
     $('#doc-ignorar').onclick = async () => {
       for (const c of $$('.doc:not(:checked)', corpo)) await ignorar('doc:' + docs[+c.dataset.i].d.id);
       recarregar();

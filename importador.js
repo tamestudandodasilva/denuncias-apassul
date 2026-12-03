@@ -5,7 +5,8 @@
 
 const ExcelJS = require('exceljs');
 const officeCrypto = require('officecrypto-tool');
-const { STATUS, novaDenuncia } = require('./app/modelo.js');
+const Modelo = require('./app/modelo.js');
+const { STATUS, novaDenuncia } = Modelo;
 const Padronizar = require('./app/padronizar.js');
 
 // Cores que não estão na legenda, mas cujo significado foi confirmado pela equipe.
@@ -223,8 +224,11 @@ async function importarPlanilha(buffer, senha) {
       contato: t(C.contato),
       redeSocial: t(C.rede),
       empresa: t(C.empresa),
+      cpf: '',
       cnpj: t(C.cnpj),
       municipio: t(C.municipio),
+      municipios: [],
+      localidade: '',
       coordenadas: t(C.coord),
       endereco: t(C.endereco),
     };
@@ -239,6 +243,12 @@ async function importarPlanilha(buffer, senha) {
       d.denunciado.municipio = novo;
       resumo.municipiosPadronizados = (resumo.municipiosPadronizados || 0) + 1;
     }
+    // Parceiros: um bloco por parceiro (Abrasem, CLB, GDM...)
+    d.parceiros = Modelo.converterParceiros(d.parceiros);
+    // Órgãos: só os 5 oficiais; "Semente Segura II/III" vai para Operação; o resto para a observação
+    if (Modelo.arrumarOrgaos(d.orgao)) resumo.orgaosArrumados = (resumo.orgaosArrumados || 0) + 1;
+    // A coluna da planilha mistura CNPJ e CPF: cada um vai para o seu campo
+    if (Modelo.moverDocumentos(d.denunciado)) resumo.cpfsSeparados = (resumo.cpfsSeparados || 0) + 1;
     d.cultivar = t(C.cultivar);
     d.codigoDenunciante = t(C.denunciante);
     d.observacoes = t(C.obs);

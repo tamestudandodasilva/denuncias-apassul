@@ -11,9 +11,16 @@ function br(iso) {
   return `${d}/${m}/${a}`;
 }
 
+const parceirosDe = (d) => (Array.isArray(d.parceiros) ? d.parceiros : []);
+// Um valor por parceiro; com mais de um, cada valor leva o nome: "GDM: 123 | Bayer: 456"
+function porParceiro(d, campo, fmt = (v) => v) {
+  const l = parceirosDe(d).filter((x) => x[campo]);
+  return l.map((x) => (parceirosDe(d).length > 1 ? `${x.parceiro || '?'}: ` : '') + fmt(x[campo])).join(' | ');
+}
+
 async function exportarExcel(denuncias, destino) {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Denúncias APASSUL';
+  wb.creator = 'Protocolo Denúncias';
   const ws = wb.addWorksheet('Lista Mestra', { views: [{ state: 'frozen', xSplit: 3, ySplit: 1 }] });
 
   const colunas = [
@@ -30,13 +37,17 @@ async function exportarExcel(denuncias, destino) {
     ['Investigação privada Apassul', 22, (d) => d.investigacaoPrivada],
     ['Próxima ação', 30, (d) => d.proximaAcao],
     ['Data próxima ação', 13, (d) => br(d.dataProximaAcao)],
-    ['Status parceiros fiscalizadores', 22, (d) => d.parceiros.status],
-    ['Protocolo parceiro', 18, (d) => d.parceiros.protocolo],
-    ['Datas de envio (parceiros)', 18, (d) => d.parceiros.datasEnvio],
-    ['Resumo (parceiros)', 22, (d) => d.parceiros.resumo],
-    ['Volume apreendido (parceiros)', 16, (d) => d.parceiros.volume],
-    ['Status atual (parceiros)', 26, (d) => d.parceiros.situacao],
+    ['Parceiros fiscalizadores', 22, (d) => parceirosDe(d).map((x) => x.parceiro || '(sem nome)').join(' | ')],
+    ['Protocolo parceiro', 18, (d) => porParceiro(d, 'protocolo')],
+    ['Datas de envio (parceiros)', 18, (d) => porParceiro(d, 'datasEnvio')],
+    ['Status atual (parceiros)', 22, (d) => porParceiro(d, 'situacao')],
+    ['Data de retorno (parceiros)', 14, (d) => porParceiro(d, 'dataRetorno', br)],
+    ['Resumo (parceiros)', 22, (d) => porParceiro(d, 'resumo')],
+    ['Retorno (parceiros)', 30, (d) => porParceiro(d, 'retorno')],
+    ['Volume apreendido (parceiros)', 16, (d) => porParceiro(d, 'volume')],
+    ['Observação (parceiros)', 26, (d) => porParceiro(d, 'observacao')],
     ['Órgãos fiscalizadores', 22, (d) => d.orgao.orgaos],
+    ['Operação', 18, (d) => d.orgao.operacao || ''],
     ['Protocolo MAPA', 22, (d) => d.orgao.protocoloMapa],
     ['Datas de envio (órgãos)', 16, (d) => d.orgao.datasEnvio],
     ['Observação (órgãos)', 26, (d) => d.orgao.observacao],
@@ -50,6 +61,7 @@ async function exportarExcel(denuncias, destino) {
     ['Rede social', 26, (d) => d.denunciado.redeSocial],
     ['Empresa', 24, (d) => d.denunciado.empresa],
     ['CNPJ', 20, (d) => d.denunciado.cnpj],
+    ['CPF', 16, (d) => d.denunciado.cpf || ''],
     ['Município(s)', 22, (d) => d.denunciado.municipio],
     ['Localidade / distrito', 18, (d) => d.denunciado.localidade || ''],
     ['Código IBGE', 12, (d) => (d.denunciado.municipios || []).map((m) => m.ibge).join(' / ')],

@@ -1,5 +1,13 @@
-// Banco de dados local criptografado (AES-256-GCM, chave derivada da senha com scrypt).
-// Um único arquivo "denuncias.dat" + cópias de segurança diárias na pasta "backups".
+// Banco de dados local criptografado.
+// Um único arquivo "denuncias.dat" + cópias de segurança na pasta "backups".
+//
+// Formato 2 (versão 1.2 em diante, com usuários):
+//   - os dados são cifrados (AES-256-GCM) com uma CHAVE DOS DADOS aleatória;
+//   - essa chave é guardada "embrulhada" (cifrada) uma vez para cada usuário, com uma chave derivada
+//     da senha dele (scrypt), e uma vez com o CÓDIGO DE RECUPERAÇÃO do administrador;
+//   - trocar ou redefinir a senha só reembrulha a chave: os dados e as cópias de segurança continuam
+//     legíveis com a mesma chave dos dados.
+// Formato 1 (versões 1.0 e 1.1): senha única. É convertido no primeiro acesso da versão 1.2.
 'use strict';
 
 const fs = require('fs');
@@ -9,124 +17,252 @@ const crypto = require('crypto');
 const ARQUIVO = 'denuncias.dat';
 const PASTA_BACKUP = 'backups';
 const MANTER_BACKUPS = 60;
+const FORMATO = 'denuncias-apassul';
+const ALFABETO_CODIGO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sem 0/O e 1/I
 
-function derivarChave(senha, sal) {
-  return crypto.scryptSync(String(senha), sal, 32, { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+function erroSenha(msg = 'Usuário ou senha incorretos.') {
+  const e = new Error(msg);
+  e.codigo = 'SENHA';
+  return e;
 }
 
-function cifrar(obj, chave, sal) {
+function derivarChave(segredo, sal) {
+  return crypto.scryptSync(String(segredo), sal, 32, { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+}
+
+function cifrarBuffer(buf, chave) {
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv('aes-256-gcm', chave, iv);
-  const dados = Buffer.concat([c.update(JSON.stringify(obj), 'utf8'), c.final()]);
-  return JSON.stringify({
-    formato: 'denuncias-apassul', versao: 1,
-    sal: sal.toString('base64'), iv: iv.toString('base64'),
-    tag: c.getAuthTag().toString('base64'), dados: dados.toString('base64'),
-  });
+  const dados = Buffer.concat([c.update(buf), c.final()]);
+  return { iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), dados: dados.toString('base64') };
 }
 
-function decifrar(conteudo, senha) {
-  const env = JSON.parse(conteudo);
-  if (env.formato !== 'denuncias-apassul') throw new Error('Arquivo de dados desconhecido.');
-  const sal = Buffer.from(env.sal, 'base64');
-  const chave = derivarChave(senha, sal);
+function decifrarBuffer(caixa, chave) {
+  const d = crypto.createDecipheriv('aes-256-gcm', chave, Buffer.from(caixa.iv, 'base64'));
+  d.setAuthTag(Buffer.from(caixa.tag, 'base64'));
+  return Buffer.concat([d.update(Buffer.from(caixa.dados, 'base64')), d.final()]);
+}
+
+function normalizarLogin(login) {
+  return String(login || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+}
+
+function normalizarCodigo(codigo) {
+  return String(codigo || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function novoCodigo() {
+  const b = crypto.randomBytes(20);
+  let s = '';
+  for (let i = 0; i < 20; i++) s += ALFABETO_CODIGO[b[i] % 32];
+  return s.match(/.{4}/g).join('-');
+}
+
+function lerEnvelope(arquivo) {
+  const env = JSON.parse(fs.readFileSync(arquivo, 'utf8'));
+  if (env.formato !== FORMATO) throw new Error('Arquivo de dados desconhecido.');
+  return env;
+}
+
+// Formato 1: chave derivada direto da senha única
+function abrirV1(env, senha) {
+  const chave = derivarChave(senha, Buffer.from(env.sal, 'base64'));
   try {
-    const d = crypto.createDecipheriv('aes-256-gcm', chave, Buffer.from(env.iv, 'base64'));
-    d.setAuthTag(Buffer.from(env.tag, 'base64'));
-    const txt = Buffer.concat([d.update(Buffer.from(env.dados, 'base64')), d.final()]).toString('utf8');
-    return { banco: JSON.parse(txt), chave, sal };
+    return JSON.parse(decifrarBuffer(env, chave).toString('utf8'));
   } catch {
-    const e = new Error('Senha incorreta.');
-    e.codigo = 'SENHA';
-    throw e;
+    throw erroSenha('Senha incorreta.');
   }
 }
 
 class Armazenamento {
   constructor(pasta) {
     this.pasta = pasta;
-    this.chave = null;
-    this.sal = null;
+    this.chave = null; // chave dos dados
+    this.env = null; // { salId, acessos: { id: caixa }, recuperacao: caixa }
     this.banco = null;
   }
 
   get arquivo() { return path.join(this.pasta, ARQUIVO); }
   existe() { return fs.existsSync(this.arquivo); }
   aberto() { return !!this.banco; }
+  formatoArquivo() { return this.existe() ? (lerEnvelope(this.arquivo).versao || 1) : 0; }
 
-  criar(senha) {
+  // id do acesso no arquivo: não guarda o nome de usuário em texto aberto
+  idAcesso(login, env = this.env) {
+    return crypto.createHmac('sha256', Buffer.from(env.salId, 'base64')).update(normalizarLogin(login)).digest('hex').slice(0, 32);
+  }
+
+  embrulhar(segredo) {
+    const sal = crypto.randomBytes(16);
+    return { sal: sal.toString('base64'), ...cifrarBuffer(this.chave, derivarChave(segredo, sal)) };
+  }
+
+  static desembrulhar(caixa, segredo) {
+    try {
+      return decifrarBuffer(caixa, derivarChave(segredo, Buffer.from(caixa.sal, 'base64')));
+    } catch {
+      return null;
+    }
+  }
+
+  // ---------- criação e entrada ----------
+
+  // Cria o banco (formato 2) com o primeiro acesso. Retorna o código de recuperação.
+  criar(login, senha, bancoInicial) {
     if (this.existe()) throw new Error('Já existe um banco de dados nesta pasta.');
     fs.mkdirSync(this.pasta, { recursive: true });
-    this.sal = crypto.randomBytes(16);
-    this.chave = derivarChave(senha, this.sal);
-    this.banco = { versao: 1, criadoEm: new Date().toISOString(), denuncias: [] };
+    this.iniciarEnvelope(bancoInicial);
+    this.definirSenha(login, senha);
+    const codigo = this.novoCodigoRecuperacao();
     this.gravar();
+    return codigo;
+  }
+
+  iniciarEnvelope(banco) {
+    this.chave = crypto.randomBytes(32);
+    this.env = { salId: crypto.randomBytes(16).toString('base64'), acessos: {}, recuperacao: null };
+    this.banco = banco;
+  }
+
+  // Converte um arquivo do formato 1 (senha única). O administrador é criado pelo chamador.
+  // Retorna o código de recuperação.
+  converterV1(senhaAntiga, login, senhaNova, prepararBanco) {
+    const env = lerEnvelope(this.arquivo);
+    if ((env.versao || 1) !== 1) throw new Error('Este banco já está atualizado.');
+    const banco = abrirV1(env, senhaAntiga);
+    this.copiaDeSeguranca('antes-usuarios');
+    this.iniciarEnvelope(prepararBanco(banco));
+    this.definirSenha(login, senhaNova);
+    const codigo = this.novoCodigoRecuperacao();
+    this.gravar();
+    return codigo;
+  }
+
+  // Entra com usuário e senha. Retorna o banco aberto.
+  entrar(login, senha) {
+    const env = lerEnvelope(this.arquivo);
+    if ((env.versao || 1) === 1) throw Object.assign(new Error('Banco da versão anterior.'), { codigo: 'V1' });
+    const caixa = env.acessos[this.idAcesso(login, env)];
+    const chave = caixa && Armazenamento.desembrulhar(caixa, senha);
+    if (!chave) throw erroSenha();
+    this.abrirCom(env, chave);
     return this.banco;
   }
 
-  abrir(senha) {
-    const r = decifrar(fs.readFileSync(this.arquivo, 'utf8'), senha);
-    this.banco = r.banco;
-    this.chave = r.chave;
-    this.sal = r.sal;
-    this.backupDiario();
+  // Entra com o código de recuperação do administrador.
+  entrarComCodigo(codigo) {
+    const env = lerEnvelope(this.arquivo);
+    const chave = env.recuperacao && Armazenamento.desembrulhar(env.recuperacao, normalizarCodigo(codigo));
+    if (!chave) throw erroSenha('Código de recuperação incorreto.');
+    this.abrirCom(env, chave);
     return this.banco;
+  }
+
+  abrirCom(env, chave) {
+    this.banco = JSON.parse(decifrarBuffer(env, chave).toString('utf8'));
+    this.chave = chave;
+    this.env = { salId: env.salId, acessos: env.acessos, recuperacao: env.recuperacao };
+    this.backupDiario();
   }
 
   fechar() {
     this.banco = null;
     this.chave = null;
+    this.env = null;
   }
 
-  trocarSenha(atual, nova) {
-    decifrar(fs.readFileSync(this.arquivo, 'utf8'), atual); // confere a atual
-    this.backup('antes-troca-senha');
-    this.sal = crypto.randomBytes(16);
-    this.chave = derivarChave(nova, this.sal);
-    this.gravar();
+  // ---------- senhas ----------
+
+  confereSenha(login, senha) {
+    const caixa = this.env.acessos[this.idAcesso(login)];
+    return !!(caixa && Armazenamento.desembrulhar(caixa, senha));
   }
+
+  definirSenha(login, senha) {
+    this.env.acessos[this.idAcesso(login)] = this.embrulhar(senha);
+  }
+
+  removerAcesso(login) {
+    delete this.env.acessos[this.idAcesso(login)];
+  }
+
+  novoCodigoRecuperacao() {
+    const codigo = novoCodigo();
+    this.env.recuperacao = this.embrulhar(normalizarCodigo(codigo));
+    return codigo;
+  }
+
+  // ---------- gravação ----------
 
   gravar() {
     if (!this.banco || !this.chave) throw new Error('Banco não está aberto.');
     this.banco.salvoEm = new Date().toISOString();
+    const conteudo = JSON.stringify({
+      formato: FORMATO, versao: 2,
+      salId: this.env.salId, acessos: this.env.acessos, recuperacao: this.env.recuperacao,
+      ...cifrarBuffer(Buffer.from(JSON.stringify(this.banco), 'utf8'), this.chave),
+    });
     const tmp = this.arquivo + '.tmp';
-    fs.writeFileSync(tmp, cifrar(this.banco, this.chave, this.sal));
+    fs.writeFileSync(tmp, conteudo);
     fs.renameSync(tmp, this.arquivo);
   }
 
-  backup(sufixo) {
+  // ---------- cópias de segurança ----------
+
+  get pastaBackup() { return path.join(this.pasta, PASTA_BACKUP); }
+
+  copiaDeSeguranca(sufixo) {
     if (!this.existe()) return null;
-    const dir = path.join(this.pasta, PASTA_BACKUP);
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(this.pastaBackup, { recursive: true });
     const carimbo = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    const destino = path.join(dir, `denuncias-${carimbo}${sufixo ? '-' + sufixo : ''}.dat`);
+    const destino = path.join(this.pastaBackup, `denuncias-${carimbo}${sufixo ? '-' + sufixo : ''}.dat`);
     fs.copyFileSync(this.arquivo, destino);
     this.limparBackups();
     return destino;
   }
 
+  backup(sufixo) { return this.copiaDeSeguranca(sufixo); }
+
   backupDiario() {
-    const dir = path.join(this.pasta, PASTA_BACKUP);
     const hoje = new Date().toISOString().slice(0, 10);
+    const dir = this.pastaBackup;
     const jaTem = fs.existsSync(dir) && fs.readdirSync(dir).some((f) => f.startsWith('denuncias-' + hoje));
     if (!jaTem) this.backup('diario');
   }
 
   limparBackups() {
-    const dir = path.join(this.pasta, PASTA_BACKUP);
-    const lista = fs.readdirSync(dir).filter((f) => f.endsWith('.dat')).sort();
-    while (lista.length > MANTER_BACKUPS) fs.unlinkSync(path.join(dir, lista.shift()));
+    const lista = fs.readdirSync(this.pastaBackup).filter((f) => f.endsWith('.dat')).sort();
+    while (lista.length > MANTER_BACKUPS) fs.unlinkSync(path.join(this.pastaBackup, lista.shift()));
   }
 
-  restaurar(arquivoBackup, senha) {
-    const r = decifrar(fs.readFileSync(arquivoBackup, 'utf8'), senha);
-    this.backup('antes-restaurar');
-    this.banco = r.banco;
-    this.chave = r.chave;
-    this.sal = r.sal;
-    this.gravar();
-    return this.banco;
+  listarBackups() {
+    if (!fs.existsSync(this.pastaBackup)) return [];
+    return fs.readdirSync(this.pastaBackup).filter((f) => /^denuncias-.*\.dat$/.test(f)).sort().reverse().map((f) => {
+      const st = fs.statSync(path.join(this.pastaBackup, f));
+      const m = f.match(/^denuncias-(\d{4}-\d{2}-\d{2})-(\d{2})-(\d{2})-(\d{2})(?:-(.*))?\.dat$/);
+      return { arquivo: f, tamanho: st.size, quando: m ? `${m[1]}T${m[2]}:${m[3]}:${m[4]}Z` : st.mtime.toISOString(), motivo: m ? (m[5] || '') : '' };
+    });
+  }
+
+  // Lê o conteúdo de uma cópia. Formato 2 com a mesma chave dos dados abre direto;
+  // senão pede a senha da época (formato 1) ou usuário + senha da época (formato 2).
+  lerBackup(nome, { senha, login } = {}) {
+    const arq = path.join(this.pastaBackup, path.basename(nome));
+    if (!fs.existsSync(arq)) throw new Error('Cópia não encontrada.');
+    const env = lerEnvelope(arq);
+    if ((env.versao || 1) === 1) {
+      if (!senha) throw Object.assign(new Error('Esta cópia é da versão anterior. Digite a senha única que era usada na época.'), { codigo: 'PEDIR_SENHA_V1' });
+      return abrirV1(env, senha);
+    }
+    try {
+      return JSON.parse(decifrarBuffer(env, this.chave).toString('utf8'));
+    } catch { /* chave diferente: banco recriado */ }
+    if (!senha) throw Object.assign(new Error('Esta cópia é de outro banco. Digite um usuário e senha que valiam na época.'), { codigo: 'PEDIR_SENHA_V2' });
+    const caixa = env.acessos[this.idAcesso(login, env)];
+    const chave = caixa && Armazenamento.desembrulhar(caixa, senha);
+    if (!chave) throw erroSenha();
+    return JSON.parse(decifrarBuffer(env, chave).toString('utf8'));
   }
 }
 
-module.exports = { Armazenamento };
+module.exports = { Armazenamento, normalizarLogin, normalizarCodigo };

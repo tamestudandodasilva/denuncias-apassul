@@ -5,20 +5,33 @@ const chamar = (canal) => (...args) => ipcRenderer.invoke(canal, ...args);
 
 contextBridge.exposeInMainWorld('api', {
   estado: chamar('estado'),
+  // acesso
   criarBanco: chamar('criarBanco'),
-  abrirBanco: chamar('abrirBanco'),
+  converterBanco: chamar('converterBanco'),
+  entrar: chamar('entrar'),
+  recuperarAcesso: chamar('recuperarAcesso'),
   bloquear: chamar('bloquear'),
+  trocarSenha: chamar('trocarSenha'),
+  // usuários (administrador)
+  listarUsuarios: chamar('listarUsuarios'),
+  criarUsuario: chamar('criarUsuario'),
+  alterarUsuario: chamar('alterarUsuario'),
+  redefinirSenha: chamar('redefinirSenha'),
+  novoCodigoRecuperacao: chamar('novoCodigoRecuperacao'),
+  // denúncias
   listar: chamar('listar'),
   salvar: chamar('salvar'),
   excluir: chamar('excluir'),
-  escolherPlanilha: chamar('escolherPlanilha'),
-  importarPlanilha: chamar('importarPlanilha'),
-  exportarExcel: chamar('exportarExcel'),
-  trocarSenha: chamar('trocarSenha'),
-  fazerBackup: chamar('fazerBackup'),
-  abrirPasta: chamar('abrirPasta'),
-  abrirLink: chamar('abrirLink'),
   aplicarLote: chamar('aplicarLote'),
   lerPadronizacao: chamar('lerPadronizacao'),
   ignorarPadronizacao: chamar('ignorarPadronizacao'),
+  // planilhas e cópias
+  escolherPlanilha: chamar('escolherPlanilha'),
+  importarPlanilha: chamar('importarPlanilha'),
+  exportarExcel: chamar('exportarExcel'),
+  fazerBackup: chamar('fazerBackup'),
+  listarBackups: chamar('listarBackups'),
+  restaurarBackup: chamar('restaurarBackup'),
+  abrirPasta: chamar('abrirPasta'),
+  abrirLink: chamar('abrirLink'),
 });

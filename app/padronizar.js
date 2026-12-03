@@ -242,7 +242,7 @@
     for (const t of tels) resto = resto.replace(t, ' ');
     resto = resto.replace(/\b(cpf|cnpj|rg|cel|celular|fone|tel|telefone|whats|whatsapp)\b\s*[:.]?/gi, ' ');
     const limpo = resto.replace(/\s*[-–:|,;]\s*(?=[-–:|,;]|$)/g, ' ').replace(/[-–:|,;]\s*$/g, '').replace(/^\s*[-–:|,;]\s*/, '').replace(/\(\s*\)/g, '').replace(/\s+/g, ' ').trim();
-    return { nome: limpo, documentos: [...cnpjs, ...cpfs], telefones: tels.map((t) => t.trim()) };
+    return { nome: limpo, documentos: [...cnpjs, ...cpfs], cpfs: cpfs.map((x) => x.trim()), cnpjs: cnpjs.map((x) => x.trim()), telefones: tels.map((t) => t.trim()) };
   }
 
   const api = {

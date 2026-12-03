@@ -4,21 +4,21 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; img-src 'self' data: https://*.tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'self'">
-  <title>Denúncias APASSUL</title>
+  <title>Protocolo Denúncias</title>
   <link rel="stylesheet" href="../node_modules/leaflet/dist/leaflet.css">
   <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
-  <!-- Tela de senha -->
+  <!-- Tela de entrada -->
   <div class="bloqueio" id="bloqueio">
-    <form class="bloqueio-caixa" id="form-senha" autocomplete="off">
+    <form class="bloqueio-caixa" id="form-senha" autocomplete="off" novalidate>
       <div class="selo"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:26px;height:26px"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
-      <h1 id="bloqueio-titulo">Denúncias APASSUL</h1>
-      <p id="bloqueio-texto">Digite a senha para abrir.</p>
-      <label class="campo"><span>Senha</span><input type="password" id="senha1" required autofocus></label>
-      <label class="campo" id="campo-senha2" hidden><span>Repita a senha</span><input type="password" id="senha2"></label>
-      <div class="erro-msg" id="senha-erro"></div>
+      <h1 id="bloqueio-titulo">Protocolo Denúncias</h1>
+      <p id="bloqueio-texto"></p>
+      <div id="campos-acesso"></div>
+      <div class="erro-msg" id="senha-erro" role="alert"></div>
       <button class="btn primario" type="submit" id="btn-entrar">Entrar</button>
+      <div class="links-acesso" id="links-acesso"></div>
     </form>
   </div>
 
@@ -26,7 +26,7 @@
     <aside class="lateral">
       <div class="titulo">
         <div class="selo"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22c4-3 7-7 7-12a7 7 0 0 0-14 0c0 5 3 9 7 12z"/><path d="M12 6v8M9 10l3 3 3-3"/></svg></div>
-        <div><b>Denúncias</b><small>Protocolos APASSUL</small></div>
+        <div><b>Protocolo Denúncias</b><small>APASSUL</small></div>
       </div>
       <nav class="nav" id="nav">
         <button data-tela="painel"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Painel</button>
@@ -34,10 +34,12 @@
         <button data-tela="nova"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Nova denúncia</button>
         <button data-tela="padronizar"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h10M4 12h16M4 17h7"/><path d="m16 15 2 2 4-4"/></svg>Padronizar<span class="contador alerta" id="nav-padronizar" hidden>0</span></button>
         <button data-tela="mapa"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>Mapa</button>
+        <button data-tela="usuarios" id="nav-usuarios" hidden><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>Usuários</button>
         <button data-tela="config"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Dados e backup</button>
       </nav>
       <div class="rodape">
-        <button id="btn-bloquear" title="Bloquear (Ctrl+L)"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Bloquear</button>
+        <div class="quem" id="quem"><div class="avatar" id="quem-avatar"></div><div><b id="quem-nome"></b><small id="quem-perfil"></small></div></div>
+        <button id="btn-bloquear" title="Sair e bloquear (Ctrl+L)"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/></svg>Sair</button>
         <span id="info-versao"></span>
       </div>
     </aside>
@@ -45,9 +47,11 @@
   </div>
 
   <div id="camada-dialogo"></div>
+  <div id="impressao" aria-hidden="true"></div>
   <script src="../node_modules/leaflet/dist/leaflet.js"></script>
   <script src="municipios.js"></script>
   <script src="padronizar.js"></script>
+  <script src="autocompletar.js"></script>
   <script src="modelo.js"></script>
   <script src="tela.js"></script>
 </body>

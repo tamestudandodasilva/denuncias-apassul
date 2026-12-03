@@ -3,16 +3,20 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { Armazenamento } = require('./armazenamento.js');
+const crypto = require('crypto');
+const { Armazenamento, normalizarLogin } = require('./armazenamento.js');
 const { importarPlanilha } = require('./importador.js');
 const { exportarExcel } = require('./exportador.js');
 const Modelo = require('./app/modelo.js');
 
 app.commandLine.appendSwitch('lang', 'pt-BR');
 
+const NOME_APP = 'Protocolo Denúncias';
+// A pasta dos dados mantém o nome das versões anteriores para não perder nada ao atualizar
 const PASTA_DADOS = path.join(app.getPath('documents'), 'Denúncias APASSUL');
 const banco = new Armazenamento(PASTA_DADOS);
 let janela;
+let sessao = null; // { id, login, nome, perfil, trocarSenha }
 
 function criarJanela() {
   janela = new BrowserWindow({
@@ -20,7 +24,7 @@ function criarJanela() {
     height: 880,
     minWidth: 1000,
     minHeight: 640,
-    title: 'Denúncias APASSUL',
+    title: NOME_APP,
     backgroundColor: '#f4f6f5',
     icon: path.join(__dirname, 'app', 'icone.png'),
     webPreferences: {
@@ -46,9 +50,17 @@ app.on('window-all-closed', () => app.quit());
 
 // ---------- utilidades ----------
 
-function exigirAberto() {
-  if (!banco.aberto()) throw new Error('O banco está bloqueado. Digite a senha novamente.');
+function exigirAberto({ mesmoTrocandoSenha = false } = {}) {
+  if (!banco.aberto() || !sessao) throw new Error('A sessão foi encerrada. Entre novamente.');
+  if (sessao.trocarSenha && !mesmoTrocandoSenha) throw Object.assign(new Error('Troque a sua senha antes de continuar.'), { codigo: 'TROCAR_SENHA' });
 }
+
+function exigirAdmin() {
+  exigirAberto();
+  if (sessao.perfil !== 'admin') throw Object.assign(new Error('Somente o administrador pode fazer isto.'), { codigo: 'PERMISSAO' });
+}
+
+const quem = () => (sessao ? sessao.nome : 'Sistema');
 
 function resposta(fn) {
   return async (_e, ...args) => {
@@ -64,7 +76,7 @@ const ROTULOS = {
   status: 'Situação', etapa: 'Etapa', protocolo: 'Protocolo', dataRecebimento: 'Data de recebimento',
   formaRecebimento: 'Forma de recebimento', vinculos: 'Vínculos', culturas: 'Culturas',
   investigacaoPrivada: 'Investigação privada', proximaAcao: 'Próxima ação', dataProximaAcao: 'Data da próxima ação',
-  parceiros: 'Parceiros fiscalizadores', orgao: 'Órgãos fiscalizadores', denunciado: 'Dados do denunciado',
+  parceiros: 'Parceiros fiscalizadores', orgao: 'Órgãos fiscalizadores / operação', denunciado: 'Dados do denunciado',
   cultivar: 'Espécie/cultivar', codigoDenunciante: 'Código do denunciante', observacoes: 'Observações', ano: 'Ano',
 };
 
@@ -83,25 +95,239 @@ function descreverMudancas(antes, depois) {
 
 ipcMain.handle('estado', resposta(() => ({
   existe: banco.existe(),
-  aberto: banco.aberto(),
+  formato: banco.formatoArquivo(),
+  aberto: banco.aberto() && !!sessao,
+  usuario: sessao,
   pasta: PASTA_DADOS,
   versao: app.getVersion(),
+  nomeApp: NOME_APP,
 })));
 
-ipcMain.handle('criarBanco', resposta((senha) => {
+// ---------- usuários e acesso ----------
+
+function validarLogin(login) {
+  const l = normalizarLogin(login);
+  if (!/^[a-z0-9._-]{3,30}$/.test(l)) throw new Error('O usuário deve ter de 3 a 30 letras ou números, sem espaços (pode usar ponto, hífen e sublinhado).');
+  return l;
+}
+function validarSenha(senha) {
   if (!senha || String(senha).length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
-  banco.criar(senha);
-  return true;
+  return String(senha);
+}
+function validarNome(nome) {
+  const n = String(nome || '').trim().replace(/\s+/g, ' ');
+  if (n.length < 2) throw new Error('Informe o nome da pessoa.');
+  return n;
+}
+const novoIdUsuario = () => 'u' + crypto.randomBytes(6).toString('hex');
+const publico = (u) => ({ id: u.id, login: u.login, nome: u.nome, perfil: u.perfil, trocarSenha: !!u.trocarSenha });
+
+// Ajustes de dados que cada versão nova precisa (rodam uma vez por banco)
+function migrarDados(b) {
+  b.migracoes = b.migracoes || {};
+  let mudou = false;
+  if (!b.migracoes.cpfSeparado) {
+    const agora = new Date().toISOString();
+    for (const d of b.denuncias || []) {
+      if (d.denunciado.cpf === undefined) { d.denunciado.cpf = ''; }
+      if (Modelo.moverDocumentos(d.denunciado)) {
+        d.historico = d.historico || [];
+        d.historico.push({ quando: agora, usuario: 'Sistema', texto: 'CPF passou para o campo próprio (estava junto com o CNPJ)' });
+      }
+    }
+    b.migracoes.cpfSeparado = true;
+    mudou = true;
+  }
+  if (!b.migracoes.orgaos) {
+    const agora = new Date().toISOString();
+    for (const d of b.denuncias || []) {
+      const antes = Modelo.arrumarOrgaos(d.orgao);
+      if (antes !== null) {
+        d.historico = d.historico || [];
+        d.historico.push({ quando: agora, usuario: 'Sistema', texto: `Órgãos padronizados: “${antes}” → “${d.orgao.orgaos || '(nenhum)'}”${d.orgao.operacao ? ` · operação: ${d.orgao.operacao}` : ''}` });
+      }
+    }
+    b.migracoes.orgaos = true;
+    mudou = true;
+  }
+  if (!b.migracoes.parceirosLista) {
+    const agora = new Date().toISOString();
+    for (const d of b.denuncias || []) {
+      if (Array.isArray(d.parceiros)) continue;
+      const antes = d.parceiros || {};
+      d.parceiros = Modelo.converterParceiros(antes);
+      if (d.parceiros.length) {
+        d.historico = d.historico || [];
+        d.historico.push({ quando: agora, usuario: 'Sistema', texto: `Parceiros separados em blocos: ${d.parceiros.map((x) => x.parceiro || '(sem nome)').join(', ')} (antes: “${antes.status || ''}”)` });
+      }
+    }
+    b.migracoes.parceirosLista = true;
+    mudou = true;
+  }
+  return mudou;
+}
+
+function bancoNovo() {
+  return { versao: 2, criadoEm: new Date().toISOString(), denuncias: [], usuarios: [], migracoes: { cpfSeparado: true, orgaos: true, parceirosLista: true } };
+}
+
+function iniciarSessao(u) {
+  sessao = publico(u);
+  falhas.n = 0;
+  return sessao;
+}
+
+ipcMain.handle('criarBanco', resposta(({ nome, login, senha }) => {
+  const l = validarLogin(login);
+  const n = validarNome(nome);
+  validarSenha(senha);
+  const b = bancoNovo();
+  const admin = { id: novoIdUsuario(), login: l, nome: n, perfil: 'admin', ativo: true, criadoEm: new Date().toISOString() };
+  b.usuarios.push(admin);
+  const codigo = banco.criar(l, senha, b);
+  return { usuario: iniciarSessao(admin), codigo };
 }));
 
-ipcMain.handle('abrirBanco', resposta((senha) => {
-  banco.abrir(senha);
-  return true;
+// Primeiro acesso na versão 1.2 com um banco das versões 1.0/1.1 (senha única)
+ipcMain.handle('converterBanco', resposta(({ senhaAntiga, nome, login, senha }) => {
+  const l = validarLogin(login);
+  const n = validarNome(nome);
+  validarSenha(senha);
+  let admin;
+  const codigo = banco.converterV1(senhaAntiga, l, senha, (b) => {
+    b.versao = 2;
+    admin = { id: novoIdUsuario(), login: l, nome: n, perfil: 'admin', ativo: true, criadoEm: new Date().toISOString() };
+    b.usuarios = [admin];
+    migrarDados(b);
+    return b;
+  });
+  return { usuario: iniciarSessao(admin), codigo };
+}));
+
+const falhas = { n: 0, ate: 0 };
+function esperarSeErrouMuito() {
+  if (Date.now() < falhas.ate) throw new Error(`Muitas tentativas erradas. Aguarde ${Math.ceil((falhas.ate - Date.now()) / 1000)} segundos.`);
+}
+function contarFalha(err) {
+  if (err.codigo === 'SENHA') {
+    falhas.n++;
+    if (falhas.n >= 5) { falhas.ate = Date.now() + 30000; falhas.n = 0; }
+  }
+  throw err;
+}
+
+ipcMain.handle('entrar', resposta((login, senha) => {
+  esperarSeErrouMuito();
+  try {
+    banco.entrar(login, senha);
+  } catch (err) { contarFalha(err); }
+  const u = (banco.banco.usuarios || []).find((x) => x.login === normalizarLogin(login));
+  if (!u || !u.ativo) { banco.fechar(); throw Object.assign(new Error('Usuário ou senha incorretos.'), { codigo: 'SENHA' }); }
+  if (migrarDados(banco.banco)) banco.gravar();
+  return iniciarSessao(u);
+}));
+
+// Administrador que esqueceu a senha: código de recuperação + nova senha
+ipcMain.handle('recuperarAcesso', resposta(({ codigo, login, senha }) => {
+  esperarSeErrouMuito();
+  validarSenha(senha);
+  try {
+    banco.entrarComCodigo(codigo);
+  } catch (err) { contarFalha(err); }
+  const u = (banco.banco.usuarios || []).find((x) => x.login === normalizarLogin(login) && x.perfil === 'admin' && x.ativo);
+  if (!u) {
+    banco.fechar();
+    throw new Error('Este usuário não é um administrador ativo. Confira o nome de usuário.');
+  }
+  banco.backup('antes-recuperar-acesso');
+  banco.definirSenha(u.login, senha);
+  u.trocarSenha = false;
+  migrarDados(banco.banco);
+  banco.gravar();
+  return iniciarSessao(u);
 }));
 
 ipcMain.handle('bloquear', resposta(() => {
   banco.fechar();
+  sessao = null;
   return true;
+}));
+
+ipcMain.handle('trocarSenha', resposta((atual, nova) => {
+  exigirAberto({ mesmoTrocandoSenha: true });
+  validarSenha(nova);
+  if (!banco.confereSenha(sessao.login, atual)) throw new Error('A senha atual está incorreta.');
+  if (atual === nova) throw new Error('A nova senha precisa ser diferente da atual.');
+  const u = banco.banco.usuarios.find((x) => x.id === sessao.id);
+  banco.definirSenha(sessao.login, nova);
+  u.trocarSenha = false;
+  sessao.trocarSenha = false;
+  banco.gravar();
+  return publico(u);
+}));
+
+ipcMain.handle('listarUsuarios', resposta(() => {
+  exigirAdmin();
+  return banco.banco.usuarios.map((u) => ({ ...publico(u), ativo: u.ativo, criadoEm: u.criadoEm }));
+}));
+
+ipcMain.handle('criarUsuario', resposta(({ nome, login, perfil, senha }) => {
+  exigirAdmin();
+  const l = validarLogin(login);
+  const n = validarNome(nome);
+  validarSenha(senha);
+  if (!['admin', 'editor'].includes(perfil)) throw new Error('Perfil inválido.');
+  if (banco.banco.usuarios.some((u) => u.login === l)) throw new Error(`O usuário “${l}” já existe.`);
+  const u = { id: novoIdUsuario(), login: l, nome: n, perfil, ativo: true, trocarSenha: true, criadoEm: new Date().toISOString(), criadoPor: sessao.nome };
+  banco.banco.usuarios.push(u);
+  banco.definirSenha(l, senha);
+  banco.gravar();
+  return publico(u);
+}));
+
+function adminsAtivos(excetoId) {
+  return banco.banco.usuarios.filter((u) => u.perfil === 'admin' && u.ativo && u.id !== excetoId).length;
+}
+
+ipcMain.handle('alterarUsuario', resposta((id, { nome, perfil, ativo }) => {
+  exigirAdmin();
+  const u = banco.banco.usuarios.find((x) => x.id === id);
+  if (!u) throw new Error('Usuário não encontrado.');
+  if (nome !== undefined) u.nome = validarNome(nome);
+  if (perfil !== undefined && perfil !== u.perfil) {
+    if (!['admin', 'editor'].includes(perfil)) throw new Error('Perfil inválido.');
+    if (u.perfil === 'admin' && !adminsAtivos(u.id)) throw new Error('É preciso ter pelo menos um administrador.');
+    u.perfil = perfil;
+  }
+  if (ativo === false && u.ativo) {
+    if (u.id === sessao.id) throw new Error('Você não pode desativar o seu próprio usuário.');
+    if (u.perfil === 'admin' && !adminsAtivos(u.id)) throw new Error('É preciso ter pelo menos um administrador.');
+    u.ativo = false;
+    banco.removerAcesso(u.login);
+  }
+  if (u.id === sessao.id) Object.assign(sessao, publico(u));
+  banco.gravar();
+  return publico(u);
+}));
+
+// Redefine a senha de alguém (e reativa, se estava desativado). A pessoa troca no próximo acesso.
+ipcMain.handle('redefinirSenha', resposta((id, senha) => {
+  exigirAdmin();
+  validarSenha(senha);
+  const u = banco.banco.usuarios.find((x) => x.id === id);
+  if (!u) throw new Error('Usuário não encontrado.');
+  banco.definirSenha(u.login, senha);
+  u.ativo = true;
+  u.trocarSenha = u.id !== sessao.id;
+  banco.gravar();
+  return publico(u);
+}));
+
+ipcMain.handle('novoCodigoRecuperacao', resposta(() => {
+  exigirAdmin();
+  const codigo = banco.novoCodigoRecuperacao();
+  banco.gravar();
+  return codigo;
 }));
 
 ipcMain.handle('listar', resposta(() => {
@@ -125,7 +351,7 @@ ipcMain.handle('salvar', resposta((d) => {
     if (!reg.protocolo) reg.protocolo = Modelo.proximoProtocolo(lista, reg.ano);
     else if (lista.some((x) => Modelo.chaveProtocolo(x.protocolo) === Modelo.chaveProtocolo(reg.protocolo))) throw new Error(`O protocolo ${reg.protocolo} já existe.`);
     reg.criadoEm = agora;
-    reg.historico = [{ quando: agora, usuario: 'Usuário', texto: `Denúncia registrada (situação: ${reg.status})` }];
+    reg.historico = [{ quando: agora, usuario: quem(), texto: `Denúncia registrada (situação: ${reg.status})` }];
     lista.push(reg);
   } else {
     const i = lista.findIndex((x) => x.id === reg.id);
@@ -136,7 +362,7 @@ ipcMain.handle('salvar', resposta((d) => {
     }
     const mudancas = descreverMudancas(antes, reg);
     reg.historico = [...(antes.historico || [])];
-    if (mudancas.length) reg.historico.push({ quando: agora, usuario: 'Usuário', texto: 'Alterado: ' + mudancas.join('; ') });
+    if (mudancas.length) reg.historico.push({ quando: agora, usuario: quem(), texto: 'Alterado: ' + mudancas.join('; ') });
     lista[i] = reg;
   }
   banco.gravar();
@@ -144,13 +370,13 @@ ipcMain.handle('salvar', resposta((d) => {
 }));
 
 ipcMain.handle('excluir', resposta((id) => {
-  exigirAberto();
+  exigirAdmin();
   const lista = banco.banco.denuncias;
   const i = lista.findIndex((x) => x.id === id);
   if (i < 0) throw new Error('Denúncia não encontrada.');
   banco.backup('antes-excluir');
   banco.banco.excluidas = banco.banco.excluidas || [];
-  banco.banco.excluidas.push({ ...lista[i], excluidaEm: new Date().toISOString() });
+  banco.banco.excluidas.push({ ...lista[i], excluidaEm: new Date().toISOString(), excluidaPor: quem() });
   lista.splice(i, 1);
   banco.gravar();
   return true;
@@ -158,7 +384,7 @@ ipcMain.handle('excluir', resposta((id) => {
 
 // ---------- Padronização ----------
 const CAMPOS_PADRONIZAVEIS = ['denunciado.municipios', 'denunciado.municipio', 'denunciado.localidade',
-  'denunciado.nome', 'denunciado.empresa', 'denunciado.cnpj', 'denunciado.contato'];
+  'denunciado.nome', 'denunciado.empresa', 'denunciado.cnpj', 'denunciado.cpf', 'denunciado.contato'];
 
 // lote: [{ id, campos: { 'denunciado.nome': 'Novo', ... }, texto }]
 ipcMain.handle('aplicarLote', resposta((lote) => {
@@ -178,7 +404,7 @@ ipcMain.handle('aplicarLote', resposta((lote) => {
     }
     d.atualizadoEm = agora;
     d.historico = d.historico || [];
-    d.historico.push({ quando: agora, usuario: 'Padronização', texto: item.texto || 'Dados padronizados' });
+    d.historico.push({ quando: agora, usuario: quem() + ' (padronização)', texto: item.texto || 'Dados padronizados' });
     alteradas.push(d);
   }
   banco.gravar();
@@ -200,6 +426,7 @@ ipcMain.handle('ignorarPadronizacao', resposta((chave, ignorar = true) => {
 }));
 
 ipcMain.handle('escolherPlanilha', resposta(async () => {
+  exigirAdmin();
   const r = await dialog.showOpenDialog(janela, {
     title: 'Escolha a planilha de denúncias',
     filters: [{ name: 'Planilhas Excel', extensions: ['xlsx', 'xlsm'] }],
@@ -210,7 +437,7 @@ ipcMain.handle('escolherPlanilha', resposta(async () => {
 
 // modo: 'previa' (só lê e resume) | 'substituir' | 'acrescentar'
 ipcMain.handle('importarPlanilha', resposta(async (arquivo, senha, modo) => {
-  exigirAberto();
+  exigirAdmin();
   const { denuncias, resumo } = await importarPlanilha(fs.readFileSync(arquivo), senha);
   if (modo === 'previa') return { resumo };
   banco.backup('antes-importar');
@@ -238,7 +465,7 @@ ipcMain.handle('exportarExcel', resposta(async (ids) => {
   const hoje = new Date().toISOString().slice(0, 10);
   const r = await dialog.showSaveDialog(janela, {
     title: 'Salvar planilha',
-    defaultPath: path.join(app.getPath('documents'), `Denúncias APASSUL ${hoje}.xlsx`),
+    defaultPath: path.join(app.getPath('documents'), `Protocolo Denúncias ${hoje}.xlsx`),
     filters: [{ name: 'Planilha Excel', extensions: ['xlsx'] }],
   });
   if (r.canceled) return null;
@@ -252,16 +479,30 @@ ipcMain.handle('exportarExcel', resposta(async (ids) => {
   return r.filePath;
 }));
 
-ipcMain.handle('trocarSenha', resposta((atual, nova) => {
-  exigirAberto();
-  if (!nova || String(nova).length < 6) throw new Error('A nova senha precisa ter pelo menos 6 caracteres.');
-  banco.trocarSenha(atual, nova);
-  return true;
-}));
-
 ipcMain.handle('fazerBackup', resposta(() => {
   exigirAberto();
   return banco.backup('manual');
+}));
+
+ipcMain.handle('listarBackups', resposta(() => {
+  exigirAdmin();
+  return banco.listarBackups();
+}));
+
+// Restaura denúncias, lixeira e padronizações de uma cópia. Os usuários e senhas atuais continuam.
+ipcMain.handle('restaurarBackup', resposta((arquivo, credenciais) => {
+  exigirAdmin();
+  const copia = banco.lerBackup(arquivo, credenciais || {});
+  if (!copia || !Array.isArray(copia.denuncias)) throw new Error('A cópia não tem denúncias.');
+  migrarDados(copia);
+  banco.backup('antes-restaurar');
+  const b = banco.banco;
+  b.denuncias = copia.denuncias;
+  b.excluidas = copia.excluidas || [];
+  b.padronizacao = copia.padronizacao || { ignorados: [] };
+  b.restauradoEm = { quando: new Date().toISOString(), arquivo: path.basename(arquivo), por: quem() };
+  banco.gravar();
+  return { total: b.denuncias.length };
 }));
 
 ipcMain.handle('abrirPasta', resposta(() => shell.openPath(PASTA_DADOS)));

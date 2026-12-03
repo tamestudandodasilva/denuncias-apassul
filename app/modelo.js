@@ -34,7 +34,8 @@
     { id: 'arroz', nome: 'Arroz' },
   ];
 
-  const ORGAOS = ['MAPA', 'SEAPI', 'DRACO', 'DICRAB', 'CIDASC', 'Semente Segura II', 'Semente Segura III'];
+  const ORGAOS = ['MAPA', 'SEAPI', 'DRACO', 'DICRAB', 'CIDASC'];
+  const OPERACOES = ['Semente Segura II', 'Semente Segura III'];
   const PARCEIROS = ['Abrasem', 'CLB', 'GDM', 'Bayer', 'Biotrigo', 'Croplife'];
   const SITUACAO_ORGAO = ['AGUARDANDO FISCALIZAÇÃO', 'FISCALIZADA', 'NÃO FISCALIZADA'];
   const RESUMOS_RETORNO = [
@@ -59,9 +60,9 @@
       investigacaoPrivada: '',
       proximaAcao: '',
       dataProximaAcao: '',
-      parceiros: { status: '', protocolo: '', datasEnvio: '', resumo: '', volume: '', situacao: '' },
-      orgao: { orgaos: '', protocoloMapa: '', datasEnvio: '', observacao: '', retorno: '', resumo: '', volume: '', dataRetorno: '', situacao: '' },
-      denunciado: { nome: '', contato: '', redeSocial: '', empresa: '', cnpj: '', municipio: '', municipios: [], localidade: '', coordenadas: '', endereco: '' },
+      parceiros: [], // [{ parceiro, protocolo, datasEnvio, situacao, dataRetorno, resumo, retorno, volume, observacao }]
+      orgao: { orgaos: '', operacao: '', protocoloMapa: '', datasEnvio: '', observacao: '', retorno: '', resumo: '', volume: '', dataRetorno: '', situacao: '' },
+      denunciado: { nome: '', contato: '', redeSocial: '', empresa: '', cpf: '', cnpj: '', municipio: '', municipios: [], localidade: '', coordenadas: '', endereco: '' },
       cultivar: '',
       codigoDenunciante: '',
       observacoes: '',
@@ -122,6 +123,149 @@
     return String(s || '').replace(/\D/g, '');
   }
 
+  // ---- CPF / CNPJ ----
+  function formatarCPF(dg) { return dg.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4'); }
+  function formatarCNPJ(dg) { return dg.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5'); }
+
+  function cpfValido(v) {
+    const d = soDigitos(v);
+    if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false;
+    for (const n of [9, 10]) {
+      let s = 0;
+      for (let i = 0; i < n; i++) s += +d[i] * (n + 1 - i);
+      if (((s * 10) % 11) % 10 !== +d[n]) return false;
+    }
+    return true;
+  }
+  function cnpjValido(v) {
+    const d = soDigitos(v);
+    if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false;
+    for (const n of [12, 13]) {
+      let s = 0;
+      for (let i = 0; i < n; i++) s += +d[i] * ((n - 1 - i) % 8 + 2);
+      const r = s % 11 < 2 ? 0 : 11 - (s % 11);
+      if (r !== +d[n]) return false;
+    }
+    return true;
+  }
+
+  // Tira CPFs e CNPJs de um texto livre ("CPF: 000.000.000-00", "00.000.000/0000-00 00.000...")
+  // -> { cpfs: [...formatados], cnpjs: [...formatados], sobra: 'texto que não é documento' }
+  function separarDocumentos(txt) {
+    const cpfs = [], cnpjs = [];
+    let sobra = String(txt || '');
+    sobra = sobra.replace(/\d{2}[.\s]?\d{3}[.\s]?\d{3}\.?\s?\/?\.?\s?\d{4}\s?-?\s?\d{2}(?!\d)/g, (m) => {
+      const dg = soDigitos(m);
+      if (dg.length !== 14) return m;
+      const f = formatarCNPJ(dg);
+      if (!cnpjs.includes(f)) cnpjs.push(f);
+      return ' ';
+    });
+    sobra = sobra.replace(/(?<!\d)\d{3}[.\s]?\d{3}[.\s]?\d{3}\s?-?\s?\d{2}(?!\d)/g, (m) => {
+      const dg = soDigitos(m);
+      if (dg.length !== 11) return m;
+      const f = formatarCPF(dg);
+      if (!cpfs.includes(f)) cpfs.push(f);
+      return ' ';
+    });
+    sobra = sobra.replace(/\b(cpf|cnpj|c\.p\.f\.?|c\.n\.p\.j\.?|n[ºo°]?|e|ou)\b\s*:?/gi, ' ')
+      .replace(/[|,;:\/\-–]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return { cpfs, cnpjs, sobra };
+  }
+
+  // Campo antigo "CNPJ / CPF" -> campos separados. Retorna true se mudou algo.
+  function moverDocumentos(den) {
+    if (den.cpf === undefined) den.cpf = '';
+    const original = String(den.cnpj || '').trim();
+    if (!original) return false;
+    const { cpfs, cnpjs, sobra } = separarDocumentos(original);
+    if (!cpfs.length) return false; // só CNPJ (ou texto desconhecido): continua como está
+    const juntar = (atual, novos) => [...new Set([...String(atual || '').split('|').map((x) => x.trim()).filter(Boolean), ...novos])].join(' | ');
+    den.cpf = juntar(den.cpf, cpfs);
+    den.cnpj = cnpjs.join(' | ');
+    if (sobra) {
+      if (den.cnpj) den.cnpj += ' (' + sobra + ')';
+      else den.cpf += ' (' + sobra + ')';
+    }
+    return true;
+  }
+
+  // Texto livre da planilha ("MAPA | DRACO", "operação da DECRAB / MAPA E SEAPI", "Semente Segura II")
+  // -> { orgaos: ['MAPA', ...] (só os 5 órgãos, na ordem oficial), operacoes: [...], sobra }
+  function lerOrgaos(txt) {
+    let resto = String(txt || '');
+    const achados = new Set();
+    const operacoes = [];
+    resto = resto.replace(/(?:opera[çc][ãa]o\s+)?semente\s+segura\s*(iii|ii|i|\d+)?/gi, (_m, n) => {
+      const nome = 'Semente Segura' + (n ? ' ' + n.toUpperCase() : '');
+      if (!operacoes.includes(nome)) operacoes.push(nome);
+      return ' ';
+    });
+    resto = resto.replace(/\b(mapa|seapi|draco|dicrab|decrab|cidasc)\b/gi, (m) => {
+      achados.add(m.toUpperCase() === 'DECRAB' ? 'DICRAB' : m.toUpperCase());
+      return ' ';
+    });
+    const sobra = resto.replace(/\b(opera[çc][ãa]o|da|de|do|e)\b/gi, ' ').replace(/[|\/,;+&-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return { orgaos: ORGAOS.filter((o) => achados.has(o)), operacoes, sobra };
+  }
+
+  // Ajusta o bloco "orgao" de uma denúncia antiga. Retorna o texto antigo se mudou algo.
+  function arrumarOrgaos(orgao) {
+    if (orgao.operacao === undefined) orgao.operacao = '';
+    const antes = String(orgao.orgaos || '').trim();
+    const { orgaos, operacoes, sobra } = lerOrgaos(antes);
+    const novo = orgaos.join(' | ');
+    if (novo === antes && !operacoes.length && !sobra) return null;
+    orgao.orgaos = novo;
+    if (operacoes.length) orgao.operacao = [...new Set([...String(orgao.operacao).split('|').map((x) => x.trim()).filter(Boolean), ...operacoes])].join(' | ');
+    if (sobra) orgao.observacao = [String(orgao.observacao || '').trim(), `Órgãos na planilha: ${antes}`].filter(Boolean).join('\n');
+    return antes || null;
+  }
+
+  // ---- Parceiros fiscalizadores: um bloco para cada parceiro ----
+  function novoParceiro(nome = '') {
+    return { parceiro: nome, protocolo: '', datasEnvio: '', situacao: '', dataRetorno: '', resumo: '', retorno: '', volume: '', observacao: '' };
+  }
+
+  const reParceiro = (n) => new RegExp('(^|[^a-z])' + n + '(?![a-z])', 'i');
+
+  // Formato antigo (um bloco só, com "Parceiro / status" em texto livre) -> lista de parceiros
+  function converterParceiros(p) {
+    if (Array.isArray(p)) return p;
+    p = p || {};
+    const val = (k) => String(p[k] || '').trim();
+    if (!['status', 'protocolo', 'datasEnvio', 'resumo', 'volume', 'situacao'].some(val)) return [];
+    const texto = val('status');
+    const nomes = PARCEIROS.filter((n) => reParceiro(n).test(texto)).sort((a, b) => texto.search(reParceiro(a)) - texto.search(reParceiro(b)));
+    let sobra = texto;
+    for (const n of nomes) sobra = sobra.replace(new RegExp(n, 'ig'), ' ');
+    sobra = sobra.replace(/[|\/,;+&-]+/g, ' ').replace(/\b(e)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    const lista = (nomes.length ? nomes : ['']).map((n) => novoParceiro(n));
+    // "GDM: 12/02/2025 | Bayer: 08/08/2025" -> cada data com o seu parceiro
+    const distribuir = (campo) => {
+      const partes = val(campo).split('|').map((x) => x.trim()).filter(Boolean);
+      const resto = [];
+      for (const parte of partes) {
+        const alvo = lista.find((x) => x.parceiro && new RegExp('^' + x.parceiro + '\\s*[:\\-]?\\s*', 'i').test(parte));
+        if (alvo && lista.length > 1) {
+          const limpo = parte.replace(new RegExp('^' + alvo.parceiro + '\\s*[:\\-]?\\s*', 'i'), '');
+          alvo[campo] = [alvo[campo], limpo].filter(Boolean).join(' | ');
+        } else resto.push(parte);
+      }
+      if (resto.length) lista[0][campo] = [lista[0][campo], resto.join(' | ')].filter(Boolean).join(' | ');
+    };
+    distribuir('protocolo');
+    distribuir('datasEnvio');
+    lista[0].resumo = val('resumo');
+    lista[0].volume = val('volume');
+    lista[0].situacao = val('situacao');
+    if (sobra) lista[0].observacao = `Na planilha: ${texto}`;
+    if (lista.length > 1 && (lista[0].resumo || lista[0].volume || lista[0].situacao)) {
+      for (const x of lista.slice(1)) x.observacao = `Resumo, volume e status anotados junto com ${lista[0].parceiro} na planilha.`;
+    }
+    return lista;
+  }
+
   // Itens básicos para a denúncia poder ser enviada
   function checklist(d) {
     const den = d.denunciado || {};
@@ -137,8 +281,9 @@
   }
 
   const api = {
-    STATUS, STATUS_ABERTOS, ETAPAS, FORMAS, CULTURAS, ORGAOS, PARCEIROS, SITUACAO_ORGAO, RESUMOS_RETORNO,
+    STATUS, STATUS_ABERTOS, ETAPAS, FORMAS, CULTURAS, ORGAOS, OPERACOES, PARCEIROS, SITUACAO_ORGAO, RESUMOS_RETORNO,
     novaDenuncia, chaveProtocolo, proximoProtocolo, proximoNumero, lerCoordenadas, soDigitos, checklist,
+    lerOrgaos, arrumarOrgaos, novoParceiro, converterParceiros, formatarCPF, formatarCNPJ, cpfValido, cnpjValido, separarDocumentos, moverDocumentos,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else raiz.Modelo = api;

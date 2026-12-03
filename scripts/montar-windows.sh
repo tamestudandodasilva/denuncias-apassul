@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Monta a versão portátil para Windows (64 bits): uma pasta com "Denuncias APASSUL.exe",
+# Monta a versão portátil para Windows (64 bits): uma pasta com "Protocolo Denúncias.exe",
 # compactada em .zip. Pode ser rodado no Linux, macOS ou Windows (Git Bash).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,10 +24,10 @@ if [ "$ESPERADO" != "$OBTIDO" ]; then
 fi
 
 rm -rf ./dist
-PASTA="dist/Denuncias APASSUL"
+PASTA="dist/Protocolo Denúncias"
 mkdir -p "$PASTA"
 unzip -q ".cache/${NOME_ZIP}" -d "$PASTA"
-mv "$PASTA/electron.exe" "$PASTA/Denuncias APASSUL.exe"
+mv "$PASTA/electron.exe" "$PASTA/Protocolo Denúncias.exe"
 rm -f "$PASTA/resources/default_app.asar"
 
 APP="dist/app-temp"
@@ -39,8 +39,9 @@ cp -r app "$APP/app"
 npx --no-install asar pack "$APP" "$PASTA/resources/app.asar"
 rm -rf ./dist/app-temp
 
-node scripts/ajustar-exe.js "$PASTA/Denuncias APASSUL.exe" build/icone.ico "$VERSAO_APP"
+node scripts/ajustar-exe.js "$PASTA/Protocolo Denúncias.exe" build/icone.ico "$VERSAO_APP"
 cp "LEIA-ME.txt" "$PASTA/LEIA-ME.txt"
 
-(cd dist && zip -qr -9 "Denuncias-APASSUL-Windows-v${VERSAO_APP}.zip" "Denuncias APASSUL")
-echo "Pronto: dist/Denuncias-APASSUL-Windows-v${VERSAO_APP}.zip"
+# Python grava os nomes com acento marcados como UTF-8 (o "zip" do Linux não marca)
+python3 scripts/zipar.py "$PASTA" "dist/Protocolo-Denuncias-Windows-v${VERSAO_APP}.zip"
+echo "Pronto: dist/Protocolo-Denuncias-Windows-v${VERSAO_APP}.zip"
