@@ -247,6 +247,9 @@ async function importarPlanilha(buffer, senha) {
     d.parceiros = Modelo.converterParceiros(d.parceiros);
     // Órgãos: só os 5 oficiais; "Semente Segura II/III" vai para Operação; o resto para a observação
     if (Modelo.arrumarOrgaos(d.orgao)) resumo.orgaosArrumados = (resumo.orgaosArrumados || 0) + 1;
+    // um bloco por órgão; a operação vira campo da denúncia
+    Object.assign(d, Modelo.converterOrgaos(d.orgao));
+    delete d.orgao;
     // A coluna da planilha mistura CNPJ e CPF: cada um vai para o seu campo
     if (Modelo.moverDocumentos(d.denunciado)) resumo.cpfsSeparados = (resumo.cpfsSeparados || 0) + 1;
     d.cultivar = t(C.cultivar);

@@ -77,7 +77,7 @@ const ROTULOS = {
   status: 'Situação', etapa: 'Etapa', protocolo: 'Protocolo', dataRecebimento: 'Data de recebimento',
   formaRecebimento: 'Forma de recebimento', vinculos: 'Vínculos', culturas: 'Culturas',
   investigacaoPrivada: 'Investigação privada', proximaAcao: 'Próxima ação', dataProximaAcao: 'Data da próxima ação',
-  parceiros: 'Parceiros fiscalizadores', orgao: 'Órgãos fiscalizadores / operação', denunciado: 'Dados do denunciado',
+  parceiros: 'Parceiros fiscalizadores', orgaos: 'Órgãos fiscalizadores', operacao: 'Operação', denunciado: 'Dados do denunciado',
   cultivar: 'Espécie/cultivar', codigoDenunciante: 'Código do denunciante', observacoes: 'Observações', ano: 'Ano',
 };
 
@@ -142,6 +142,7 @@ function migrarDados(b) {
   if (!b.migracoes.orgaos) {
     const agora = new Date().toISOString();
     for (const d of b.denuncias || []) {
+      if (!d.orgao) continue;
       const antes = Modelo.arrumarOrgaos(d.orgao);
       if (antes !== null) {
         d.historico = d.historico || [];
@@ -165,11 +166,25 @@ function migrarDados(b) {
     b.migracoes.parceirosLista = true;
     mudou = true;
   }
+  if (!b.migracoes.orgaosBlocos) {
+    const agora = new Date().toISOString();
+    for (const d of b.denuncias || []) {
+      if (Array.isArray(d.orgaos) || !d.orgao) continue;
+      Object.assign(d, Modelo.converterOrgaos(d.orgao));
+      delete d.orgao;
+      if (d.orgaos.length) {
+        d.historico = d.historico || [];
+        d.historico.push({ quando: agora, usuario: 'Sistema', texto: `Órgãos separados em blocos: ${d.orgaos.map((x) => x.orgao || '(sem nome)').join(', ')}` });
+      }
+    }
+    b.migracoes.orgaosBlocos = true;
+    mudou = true;
+  }
   return mudou;
 }
 
 function bancoNovo() {
-  return { versao: 2, criadoEm: new Date().toISOString(), denuncias: [], usuarios: [], migracoes: { cpfSeparado: true, orgaos: true, parceirosLista: true } };
+  return { versao: 2, criadoEm: new Date().toISOString(), denuncias: [], usuarios: [], migracoes: { cpfSeparado: true, orgaos: true, parceirosLista: true, orgaosBlocos: true } };
 }
 
 function iniciarSessao(u) {

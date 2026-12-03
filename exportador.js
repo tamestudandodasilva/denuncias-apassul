@@ -11,12 +11,14 @@ function br(iso) {
   return `${d}/${m}/${a}`;
 }
 
-const parceirosDe = (d) => (Array.isArray(d.parceiros) ? d.parceiros : []);
-// Um valor por parceiro; com mais de um, cada valor leva o nome: "GDM: 123 | Bayer: 456"
-function porParceiro(d, campo, fmt = (v) => v) {
-  const l = parceirosDe(d).filter((x) => x[campo]);
-  return l.map((x) => (parceirosDe(d).length > 1 ? `${x.parceiro || '?'}: ` : '') + fmt(x[campo])).join(' | ');
+const blocosDe = (d, lista) => (Array.isArray(d[lista]) ? d[lista] : []);
+const parceirosDe = (d) => blocosDe(d, 'parceiros');
+// Um valor por bloco; com mais de um, cada valor leva o nome: "MAPA: 123 | DRACO: 456"
+function porBloco(d, lista, chaveNome, campo, fmt = (v) => v) {
+  const todos = blocosDe(d, lista);
+  return todos.filter((x) => x[campo]).map((x) => (todos.length > 1 ? `${x[chaveNome] || '?'}: ` : '') + fmt(x[campo])).join(' | ');
 }
+const porParceiro = (d, campo, fmt) => porBloco(d, 'parceiros', 'parceiro', campo, fmt);
 
 async function exportarExcel(denuncias, destino) {
   const wb = new ExcelJS.Workbook();
@@ -46,16 +48,16 @@ async function exportarExcel(denuncias, destino) {
     ['Retorno (parceiros)', 30, (d) => porParceiro(d, 'retorno')],
     ['Volume apreendido (parceiros)', 16, (d) => porParceiro(d, 'volume')],
     ['Observação (parceiros)', 26, (d) => porParceiro(d, 'observacao')],
-    ['Órgãos fiscalizadores', 22, (d) => d.orgao.orgaos],
-    ['Operação', 18, (d) => d.orgao.operacao || ''],
-    ['Protocolo MAPA', 22, (d) => d.orgao.protocoloMapa],
-    ['Datas de envio (órgãos)', 16, (d) => d.orgao.datasEnvio],
-    ['Observação (órgãos)', 26, (d) => d.orgao.observacao],
-    ['Status de retorno', 40, (d) => d.orgao.retorno],
-    ['Resumo (retorno)', 22, (d) => d.orgao.resumo],
-    ['Volume apreendido (órgãos)', 16, (d) => d.orgao.volume],
-    ['Data de retorno', 13, (d) => br(d.orgao.dataRetorno)],
-    ['Status atual (órgãos)', 22, (d) => d.orgao.situacao],
+    ['Órgãos fiscalizadores', 22, (d) => blocosDe(d, 'orgaos').map((x) => x.orgao || '(sem nome)').join(' | ')],
+    ['Operação', 18, (d) => d.operacao || ''],
+    ['Protocolo (órgãos)', 22, (d) => porBloco(d, 'orgaos', 'orgao', 'protocolo')],
+    ['Datas de envio (órgãos)', 16, (d) => porBloco(d, 'orgaos', 'orgao', 'datasEnvio')],
+    ['Situação (órgãos)', 22, (d) => porBloco(d, 'orgaos', 'orgao', 'situacao')],
+    ['Data de retorno (órgãos)', 14, (d) => porBloco(d, 'orgaos', 'orgao', 'dataRetorno', br)],
+    ['Resumo do retorno (órgãos)', 22, (d) => porBloco(d, 'orgaos', 'orgao', 'resumo')],
+    ['Retorno recebido (órgãos)', 40, (d) => porBloco(d, 'orgaos', 'orgao', 'retorno')],
+    ['Volume apreendido (órgãos)', 16, (d) => porBloco(d, 'orgaos', 'orgao', 'volume')],
+    ['Observação (órgãos)', 26, (d) => porBloco(d, 'orgaos', 'orgao', 'observacao')],
     ['Nome infrator', 26, (d) => d.denunciado.nome],
     ['Contato', 18, (d) => d.denunciado.contato],
     ['Rede social', 26, (d) => d.denunciado.redeSocial],

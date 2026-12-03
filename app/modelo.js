@@ -61,7 +61,8 @@
       proximaAcao: '',
       dataProximaAcao: '',
       parceiros: [], // [{ parceiro, protocolo, datasEnvio, situacao, dataRetorno, resumo, retorno, volume, observacao }]
-      orgao: { orgaos: '', operacao: '', protocoloMapa: '', datasEnvio: '', observacao: '', retorno: '', resumo: '', volume: '', dataRetorno: '', situacao: '' },
+      orgaos: [], // [{ orgao, protocolo, datasEnvio, situacao, dataRetorno, resumo, retorno, volume, observacao }]
+      operacao: '', // ex.: Semente Segura III
       denunciado: { nome: '', contato: '', redeSocial: '', empresa: '', cpf: '', cnpj: '', municipio: '', municipios: [], localidade: '', coordenadas: '', endereco: '' },
       cultivar: '',
       codigoDenunciante: '',
@@ -266,6 +267,59 @@
     return lista;
   }
 
+  // ---- Órgãos fiscalizadores: um bloco para cada órgão ----
+  function novoOrgao(nome = '') {
+    return { orgao: nome, protocolo: '', datasEnvio: '', situacao: '', dataRetorno: '', resumo: '', retorno: '', volume: '', observacao: '' };
+  }
+
+  // "MAPA: 23/08/2022 DICRAB: 08/08/2025" -> { MAPA: '23/08/2022', DICRAB: '08/08/2025' } (só com "NOME:")
+  function separarPorRotulo(texto, nomes) {
+    const t = String(texto || '');
+    const re = new RegExp('(?:^|[^A-Za-z])(' + nomes.join('|') + '|DECRAB)\\s*:', 'gi');
+    const marcas = [];
+    let m;
+    while ((m = re.exec(t))) {
+      const nome = m[1].toUpperCase() === 'DECRAB' ? 'DICRAB' : nomes.find((n) => n.toUpperCase() === m[1].toUpperCase());
+      marcas.push({ nome, ini: m.index + m[0].indexOf(m[1]), fim: re.lastIndex });
+    }
+    if (!marcas.length) return null;
+    const limpar = (s) => s.replace(/^[\s|,;\-–]+|[\s|,;\-–]+$/g, '');
+    const porNome = {};
+    marcas.forEach((x, i) => {
+      const pedaco = limpar(t.slice(x.fim, i + 1 < marcas.length ? marcas[i + 1].ini : t.length));
+      if (pedaco) porNome[x.nome] = [porNome[x.nome], pedaco].filter(Boolean).join(' | ');
+    });
+    return { porNome, resto: limpar(t.slice(0, marcas[0].ini)) };
+  }
+
+  // Formato antigo (bloco único "orgao") -> { orgaos: [blocos], operacao }
+  function converterOrgaos(o) {
+    o = o || {};
+    const val = (k) => String(o[k] || '').trim();
+    const { orgaos: nomes, operacoes } = lerOrgaos(val('orgaos'));
+    const operacao = [val('operacao'), ...operacoes].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(' | ');
+    const campos = ['protocoloMapa', 'datasEnvio', 'situacao', 'dataRetorno', 'resumo', 'retorno', 'volume', 'observacao'];
+    if (!nomes.length && !campos.some(val)) return { orgaos: [], operacao };
+    const lista = nomes.map((n) => novoOrgao(n));
+    if (val('protocoloMapa') && !lista.some((x) => x.orgao === 'MAPA')) lista.unshift(novoOrgao('MAPA'));
+    if (!lista.length) lista.push(novoOrgao(''));
+    const bloco = (n) => lista.find((x) => x.orgao === n);
+    if (val('protocoloMapa')) bloco('MAPA').protocolo = val('protocoloMapa');
+    for (const campo of ['datasEnvio', 'retorno', 'resumo', 'volume']) {
+      const sep = lista.length > 1 ? separarPorRotulo(val(campo), ORGAOS) : null;
+      if (sep && Object.keys(sep.porNome).every((n) => bloco(n))) {
+        for (const [n, v] of Object.entries(sep.porNome)) bloco(n)[campo] = v;
+        if (sep.resto) lista[0][campo] = [sep.resto, lista[0][campo]].filter(Boolean).join(' | ');
+      } else lista[0][campo] = val(campo);
+    }
+    lista[0].situacao = val('situacao');
+    lista[0].dataRetorno = val('dataRetorno');
+    lista[0].observacao = val('observacao');
+    const juntos = lista.length > 1 && ['situacao', 'dataRetorno', 'resumo', 'retorno', 'volume'].some((c) => lista[0][c]) && lista.slice(1).every((x) => !x.retorno && !x.resumo);
+    if (juntos) for (const x of lista.slice(1)) x.observacao = `Situação e retorno anotados junto com ${lista[0].orgao || 'o primeiro órgão'} na planilha.`;
+    return { orgaos: lista, operacao };
+  }
+
   // Itens básicos para a denúncia poder ser enviada
   function checklist(d) {
     const den = d.denunciado || {};
@@ -283,7 +337,7 @@
   const api = {
     STATUS, STATUS_ABERTOS, ETAPAS, FORMAS, CULTURAS, ORGAOS, OPERACOES, PARCEIROS, SITUACAO_ORGAO, RESUMOS_RETORNO,
     novaDenuncia, chaveProtocolo, proximoProtocolo, proximoNumero, lerCoordenadas, soDigitos, checklist,
-    lerOrgaos, arrumarOrgaos, novoParceiro, converterParceiros, formatarCPF, formatarCNPJ, cpfValido, cnpjValido, separarDocumentos, moverDocumentos,
+    lerOrgaos, arrumarOrgaos, novoOrgao, converterOrgaos, separarPorRotulo, novoParceiro, converterParceiros, formatarCPF, formatarCNPJ, cpfValido, cnpjValido, separarDocumentos, moverDocumentos,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else raiz.Modelo = api;

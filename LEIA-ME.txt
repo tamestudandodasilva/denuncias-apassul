@@ -1,6 +1,17 @@
 PROTOCOLO DENÚNCIAS — Controle de protocolos de denúncias (APASSUL)
 ===================================================================
 
+NOVIDADES DA VERSÃO 1.2.1
+- Órgãos fiscalizadores em blocos, como os parceiros: um bloco para cada
+  órgão (MAPA, SEAPI, DRACO, DICRAB, CIDASC), cada um com seu protocolo,
+  datas de envio, situação, data de retorno, resumo, retorno, volume e
+  observação. Use "Adicionar outro órgão" para incluir mais um.
+- Os dados antigos foram distribuídos sozinhos: o protocolo do MAPA foi
+  para o bloco do MAPA; datas anotadas como "MAPA: ... DICRAB: ..." foram
+  para o bloco de cada órgão. Observações sem órgão marcado ficaram num
+  bloco "Escolha o órgão…" para você completar.
+- A planilha exportada traz as colunas dos órgãos por bloco.
+
 NOVIDADES DA VERSÃO 1.2
 - Novo nome: o programa agora se chama "Protocolo Denúncias".
 - ATUALIZAÇÃO AUTOMÁTICA: a partir desta versão não é mais preciso baixar

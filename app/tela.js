@@ -58,8 +58,10 @@ function municipiosDe(d) {
 }
 const municipioPadronizado = (d) => !!(d.denunciado.municipios && d.denunciado.municipios.length);
 const parceirosDe = (d) => (Array.isArray(d.parceiros) ? d.parceiros : []);
+const orgaosDe = (d) => (Array.isArray(d.orgaos) ? d.orgaos : []);
+const nomesOrgaos = (d) => orgaosDe(d).map((x) => x.orgao).filter(Boolean);
 function dataEnvio(d) {
-  return primeiraData(d.orgao.datasEnvio) || parceirosDe(d).map((x) => primeiraData(x.datasEnvio)).find(Boolean) || '';
+  return [...orgaosDe(d), ...parceirosDe(d)].map((x) => primeiraData(x.datasEnvio)).find(Boolean) || '';
 }
 
 const ICONE = {
@@ -569,7 +571,7 @@ function textoBusca(d) {
   if (!d._busca) {
     d._busca = norm([
       d.protocolo, d.ano, d.formaRecebimento, d.vinculos, culturasDe(d).join(' '), d.status, d.etapa, d.investigacaoPrivada,
-      d.proximaAcao, parceirosDe(d).map((x) => Object.values(x).join(' ')).join(' '), Object.values(d.orgao).join(' '), Object.values(d.denunciado).join(' '),
+      d.proximaAcao, parceirosDe(d).map((x) => Object.values(x).join(' ')).join(' '), orgaosDe(d).map((x) => Object.values(x).join(' ')).join(' '), d.operacao, Object.values(d.denunciado).join(' '),
       d.cultivar, d.codigoDenunciante, d.observacoes,
     ].join(' '));
   }
@@ -588,7 +590,7 @@ function filtrar() {
       else if (!d.culturas[filtros.cultura]) return false;
     }
     if (filtros.forma && d.formaRecebimento !== filtros.forma) return false;
-    if (filtros.orgao && !norm(d.orgao.orgaos).includes(norm(filtros.orgao))) return false;
+    if (filtros.orgao && !nomesOrgaos(d).includes(filtros.orgao)) return false;
     if (filtros.municipio && !municipiosDe(d).some((m) => m.chave === filtros.municipio)) return false;
     if (filtros.especial === 'conferir' && !(d.conferir || d.status === 'A CLASSIFICAR')) return false;
     if (filtros.especial === 'abertas' && !M.STATUS_ABERTOS.includes(d.status)) return false;
@@ -657,7 +659,7 @@ function telaPainel(p) {
     .filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
   const nomeCultura = (id) => (id === 'outras' ? 'Outras' : M.CULTURAS.find((c) => c.id === id).nome);
   const porForma = contar(denuncias, (d) => d.formaRecebimento);
-  const porOrgao = M.ORGAOS.map((o) => [o, denuncias.filter((d) => norm(d.orgao.orgaos).includes(norm(o))).length]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  const porOrgao = M.ORGAOS.map((o) => [o, denuncias.filter((d) => nomesOrgaos(d).includes(o)).length]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
   const nomesMun = new Map();
   const porMun = contar(denuncias, (d) => municipiosDe(d).map((m) => {
     if (!nomesMun.has(m.chave)) nomesMun.set(m.chave, m.nome);
@@ -743,7 +745,7 @@ const COLUNAS_LISTA = [
   { campo: 'nome', rotulo: 'Denunciado', valor: (d) => norm(nomeDe(d)) },
   { campo: 'municipio', rotulo: 'Município', valor: (d) => norm(municipiosDe(d).map((m) => m.nome).join(' ')) },
   { campo: 'culturas', rotulo: 'Culturas', valor: (d) => culturasDe(d).join(',') },
-  { campo: 'orgao', rotulo: 'Encaminhada a', valor: (d) => norm(d.orgao.orgaos) },
+  { campo: 'orgao', rotulo: 'Encaminhada a', valor: (d) => norm(nomesOrgaos(d).join(' ')) },
   { campo: 'acao', rotulo: 'Próxima ação', valor: (d) => d.dataProximaAcao || (d.proximaAcao ? '9' : '') },
 ];
 
@@ -837,7 +839,7 @@ function desenharTabela() {
       <td class="quebra"><b>${esc(nomeDe(d))}</b>${d.denunciado.empresa && d.denunciado.empresa !== nomeDe(d) ? `<div class="fraco quebra">${esc(d.denunciado.empresa)}</div>` : ''}</td>
       <td>${esc(d.denunciado.municipio)}${d.denunciado.localidade ? `<div class="fraco">${esc(d.denunciado.localidade)}</div>` : ''}${d.denunciado.municipio && !municipioPadronizado(d) ? '<div><span class="marcador aviso" title="Não está na lista oficial. Use a tela Padronizar.">sem padrão</span></div>' : ''}</td>
       <td>${cult.map((c) => `<span class="marcador">${esc(c)}</span>`).join(' ')}</td>
-      <td class="quebra">${esc(d.orgao.orgaos)}${d.orgao.operacao ? `<div class="fraco quebra">${esc(d.orgao.operacao)}</div>` : ''}${parceirosDe(d).length ? `<div class="fraco quebra">Parceiros: ${esc(parceirosDe(d).map((x) => x.parceiro || '?').join(', '))}</div>` : ''}</td>
+      <td class="quebra">${esc(nomesOrgaos(d).join(', '))}${d.operacao ? `<div class="fraco quebra">${esc(d.operacao)}</div>` : ''}${parceirosDe(d).length ? `<div class="fraco quebra">Parceiros: ${esc(parceirosDe(d).map((x) => x.parceiro || '?').join(', '))}</div>` : ''}</td>
       <td class="quebra">${d.dataProximaAcao ? `<span class="marcador ${acaoVencida ? 'perigo' : ''}">${dataBR(d.dataProximaAcao)}</span> ` : ''}<span class="fraco">${esc(d.proximaAcao)}</span></td>
     </tr>`;
   }).join('') || `<tr><td colspan="${COLUNAS_LISTA.length}"><div class="vazio">Nenhuma denúncia encontrada com esses filtros.</div></td></tr>`;
@@ -871,8 +873,8 @@ function fontesSugestoes() {
     outras: fonteDeValores(denuncias.map((x) => x.culturas.outras).filter((x) => x && x !== 'Outras')),
     empresas: fonteDeValores(denuncias.map((x) => x.denunciado.empresa)),
     acoes: fonteDeValores(['Investigar', 'Contatar potencial vendedor em fevereiro', 'Contatar potencial vendedor em julho', 'Cobrar MAPA', 'Encaminhar SEAPI', 'Revisitar', 'Definir melhor endereçamento', 'Verificar com o denunciante', ...curtos(denuncias.map((x) => x.proximaAcao))]),
-    resumos: fonteDeValores([...M.RESUMOS_RETORNO, ...denuncias.map((x) => x.orgao.resumo), ...denuncias.flatMap((x) => parceirosDe(x).map((y) => y.resumo))]),
-    operacoes: fonteDeValores([...M.OPERACOES, ...denuncias.flatMap((x) => String(x.orgao.operacao || '').split('|'))]),
+    resumos: fonteDeValores([...M.RESUMOS_RETORNO, ...denuncias.flatMap((x) => [...orgaosDe(x), ...parceirosDe(x)].map((y) => y.resumo))]),
+    operacoes: fonteDeValores([...M.OPERACOES, ...denuncias.flatMap((x) => String(x.operacao || '').split('|'))]),
   };
 }
 
@@ -921,8 +923,6 @@ function telaFicha(p, existente) {
   ficha = { d, original: existente, sujo: false, nova };
   const st = statusInfo(d.status);
 
-  const orgaosMarcados = M.lerOrgaos(d.orgao.orgaos).orgaos;
-  const orgaosChips = M.ORGAOS.map((o) => `<label><input type="checkbox" data-orgao="${esc(o)}" ${orgaosMarcados.includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('');
 
   p.innerHTML = cabecalho(nova ? 'Nova denúncia' : `Denúncia ${esc(d.protocolo)}`,
     nova ? 'O protocolo e o número geral são gerados automaticamente.' : `Nº geral ${d.numero} · registrada em ${dataBR(d.dataRecebimento) || '—'} · última alteração ${new Date(d.atualizadoEm).toLocaleString('pt-BR')}`,
@@ -977,21 +977,14 @@ function telaFicha(p, existente) {
       </div></section>
 
       <section class="cartao"><h3>4 · Parceiros fiscalizadores <small>${M.PARCEIROS.join(', ')}</small></h3><div class="corpo">
-        <div id="lista-parceiros" class="lista-parceiros"></div>
-        <button class="btn" type="button" id="btn-add-parceiro">${ICONE.mais}Adicionar parceiro</button>
+        <div id="lista-parceiros" class="lista-blocos"></div>
+        <button class="btn" type="button" id="btn-add-parceiros">${ICONE.mais}Adicionar parceiro</button>
       </div></section>
 
-      <section class="cartao"><h3>5 · Órgãos fiscalizadores</h3><div class="corpo grade g3">
-        <div class="campo ocupa2"><span>Órgãos acionados</span><div class="alternavel" id="chips-orgaos">${orgaosChips}</div><span class="dica">Clique para marcar um ou mais</span></div>
-        ${campo('Operação', 'orgao.operacao', { sugestoes: 'operacoes', dica: 'Ex.: Semente Segura III' })}
-        ${campo('Protocolo MAPA', 'orgao.protocoloMapa', { dica: 'Ex.: 21210.002230/2022-21' })}
-        ${campo('Datas de envio', 'orgao.datasEnvio', { dica: 'Use dd/mm/aaaa' })}
-        ${campo('Situação no órgão', 'orgao.situacao', { tipo: 'select', opcoes: ['', ...M.SITUACAO_ORGAO] })}
-        ${campo('Data de retorno', 'orgao.dataRetorno', { tipo: 'date' })}
-        ${campo('Resumo do retorno', 'orgao.resumo', { sugestoes: 'resumos' })}
-        ${campo('Retorno recebido', 'orgao.retorno', { tipo: 'textarea', classe: 'ocupa2', linhas: 3 })}
-        ${campo('Volume apreendido', 'orgao.volume')}
-        ${campo('Observação', 'orgao.observacao', { tipo: 'textarea', classe: 'ocupa-tudo', linhas: 2 })}
+      <section class="cartao"><h3>5 · Órgãos fiscalizadores <small>${M.ORGAOS.join(', ')}</small></h3><div class="corpo">
+        <div class="grade g3" style="margin-bottom:14px">${campo('Operação', 'operacao', { sugestoes: 'operacoes', dica: 'Ex.: Semente Segura III' })}</div>
+        <div id="lista-orgaos" class="lista-blocos"></div>
+        <button class="btn" type="button" id="btn-add-orgaos">${ICONE.mais}Adicionar órgão</button>
       </div></section>
 
       <section class="cartao"><h3>6 · Observações gerais</h3><div class="corpo">
@@ -1024,16 +1017,20 @@ function telaFicha(p, existente) {
     e.textContent = 'Alterações não salvas';
     e.classList.add('sujo');
   };
-  // ---- parceiros: um bloco por parceiro ----
-  const blocoParceiro = (x, i) => {
-    const pre = `parceiros.${i}.`;
-    const nomeSel = `<select data-c="${pre}parceiro" class="sel-parceiro"><option value="">Escolha o parceiro…</option>${M.PARCEIROS.map((n) => `<option ${n === x.parceiro ? 'selected' : ''}>${esc(n)}</option>`).join('')}${x.parceiro && !M.PARCEIROS.includes(x.parceiro) ? `<option selected>${esc(x.parceiro)}</option>` : ''}</select>`;
-    return `<div class="bloco-parceiro" data-i="${i}">
-      <div class="bloco-topo"><span class="num-bloco">${i + 1}</span>${nomeSel}<button type="button" class="btn pequeno perigo tirar-parceiro" title="Remover este parceiro">Remover</button></div>
+  // ---- órgãos e parceiros: um bloco para cada um ----
+  const TIPOS_BLOCO = {
+    orgaos: { chave: 'orgao', nomes: M.ORGAOS, um: 'órgão', novo: M.novoOrgao, rotSit: 'Situação no órgão', rotProt: 'Protocolo no órgão', vazio: 'Nenhum órgão acionado nesta denúncia.' },
+    parceiros: { chave: 'parceiro', nomes: M.PARCEIROS, um: 'parceiro', novo: M.novoParceiro, rotSit: 'Situação no parceiro', rotProt: 'Protocolo do parceiro', vazio: 'Nenhum parceiro acionado nesta denúncia.' },
+  };
+  const blocoHtml = (lista, t, x, i) => {
+    const pre = `${lista}.${i}.`;
+    const sel = `<select data-c="${pre}${t.chave}" class="sel-bloco"><option value="">Escolha o ${t.um}…</option>${t.nomes.map((n) => `<option ${n === x[t.chave] ? 'selected' : ''}>${esc(n)}</option>`).join('')}${x[t.chave] && !t.nomes.includes(x[t.chave]) ? `<option selected>${esc(x[t.chave])}</option>` : ''}</select>`;
+    return `<div class="bloco-item" data-i="${i}">
+      <div class="bloco-topo"><span class="num-bloco">${i + 1}</span>${sel}<button type="button" class="btn pequeno perigo tirar-bloco" title="Remover este ${t.um}">Remover</button></div>
       <div class="grade g3">
-        ${campo('Protocolo do parceiro', pre + 'protocolo')}
+        ${campo(t.rotProt, pre + 'protocolo', lista === 'orgaos' ? { dica: 'Ex.: 21210.002230/2022-21' } : {})}
         ${campo('Datas de envio', pre + 'datasEnvio', { dica: 'Use dd/mm/aaaa' })}
-        ${campo('Situação no parceiro', pre + 'situacao', { tipo: 'select', opcoes: ['', ...M.SITUACAO_ORGAO] })}
+        ${campo(t.rotSit, pre + 'situacao', { tipo: 'select', opcoes: ['', ...M.SITUACAO_ORGAO] })}
         ${campo('Data de retorno', pre + 'dataRetorno', { tipo: 'date' })}
         ${campo('Resumo do retorno', pre + 'resumo', { sugestoes: 'resumos' })}
         ${campo('Volume apreendido', pre + 'volume')}
@@ -1041,37 +1038,53 @@ function telaFicha(p, existente) {
         ${campo('Observação', pre + 'observacao', { tipo: 'textarea', linhas: 2 })}
       </div></div>`;
   };
-  const desenharParceiros = () => {
-    const lista = ficha.d.parceiros;
-    const caixa = $('#lista-parceiros');
-    caixa.innerHTML = lista.length ? lista.map(blocoParceiro).join('') : '<div class="vazio pequeno">Nenhum parceiro acionado nesta denúncia.</div>';
+  const atualizarBotaoBloco = (lista) => {
+    const t = TIPOS_BLOCO[lista];
+    const usados = new Set(ficha.d[lista].map((x) => x[t.chave]));
+    const b = $('#btn-add-' + lista);
+    b.innerHTML = `${ICONE.mais}${ficha.d[lista].length ? `Adicionar outro ${t.um}` : `Adicionar ${t.um}`}`;
+    b.disabled = t.nomes.every((n) => usados.has(n));
+    b.title = b.disabled ? `Todos os ${t.um === 'órgão' ? 'órgãos' : 'parceiros'} já estão na lista` : '';
+  };
+  const desenharBlocos = (lista) => {
+    const t = TIPOS_BLOCO[lista];
+    const itens = ficha.d[lista];
+    const caixa = $('#lista-' + lista);
+    caixa.innerHTML = itens.length ? itens.map((x, i) => blocoHtml(lista, t, x, i)).join('') : `<div class="vazio pequeno">${t.vazio}</div>`;
     $$('[data-sug]', caixa).forEach((inp) => autocompletar(inp, { fonte: fontes[inp.dataset.sug] }));
-    $$('.tirar-parceiro', caixa).forEach((b) => b.addEventListener('click', async () => {
-      const i = +b.closest('.bloco-parceiro').dataset.i;
-      const x = lista[i];
-      const temDados = Object.entries(x).some(([k, v]) => k !== 'parceiro' && v);
-      if (temDados && !(await confirmar(`Remover ${x.parceiro || 'este parceiro'}?`, 'Os dados preenchidos neste bloco serão apagados ao salvar.', 'Remover', true))) return;
-      lista.splice(i, 1);
-      marcarSujo(); desenharParceiros(); atualizarLaterais();
+    $$('.tirar-bloco', caixa).forEach((b) => b.addEventListener('click', async () => {
+      const i = +b.closest('.bloco-item').dataset.i;
+      const x = itens[i];
+      const temDados = Object.entries(x).some(([k, v]) => k !== t.chave && v);
+      if (temDados && !(await confirmar(`Remover ${x[t.chave] || 'este ' + t.um}?`, 'Os dados preenchidos neste bloco serão apagados ao salvar.', 'Remover', true))) return;
+      itens.splice(i, 1);
+      marcarSujo(); desenharBlocos(lista); atualizarLaterais();
     }));
-    const usados = new Set(lista.map((x) => x.parceiro));
-    $('#btn-add-parceiro').innerHTML = `${ICONE.mais}${lista.length ? 'Adicionar outro parceiro' : 'Adicionar parceiro'}`;
-    $('#btn-add-parceiro').disabled = M.PARCEIROS.every((n) => usados.has(n));
+    $$('.sel-bloco', caixa).forEach((sel) => sel.addEventListener('change', () => atualizarBotaoBloco(lista)));
+    atualizarBotaoBloco(lista);
   };
   if (!Array.isArray(ficha.d.parceiros)) ficha.d.parceiros = M.converterParceiros(ficha.d.parceiros);
-  $('#btn-add-parceiro').addEventListener('click', () => {
-    ficha.d.parceiros.push(M.novoParceiro());
-    marcarSujo(); desenharParceiros();
-    const blocos = $$('.bloco-parceiro');
-    const ult = blocos[blocos.length - 1];
-    ult.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    $('.sel-parceiro', ult).focus();
-  });
-  desenharParceiros();
+  if (!Array.isArray(ficha.d.orgaos)) { Object.assign(ficha.d, M.converterOrgaos(ficha.d.orgao)); delete ficha.d.orgao; }
+  for (const lista of Object.keys(TIPOS_BLOCO)) {
+    $('#btn-add-' + lista).addEventListener('click', () => {
+      const t = TIPOS_BLOCO[lista];
+      const usados = new Set(ficha.d[lista].map((x) => x[t.chave]));
+      // já sugere o próximo nome que ainda não está na lista
+      ficha.d[lista].push(t.novo(ficha.d[lista].length ? '' : ''));
+      marcarSujo(); desenharBlocos(lista);
+      const blocos = $$('#lista-' + lista + ' .bloco-item');
+      const ult = blocos[blocos.length - 1];
+      ult.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      const sel = $('.sel-bloco', ult);
+      [...sel.options].forEach((o) => { if (o.value && usados.has(o.value)) o.disabled = true; });
+      sel.focus();
+    });
+    desenharBlocos(lista);
+  }
 
   form.addEventListener('input', (e) => {
     const el = e.target;
-    if (el.dataset.orgao !== undefined || el.id === 'mun-busca') return;
+    if (el.id === 'mun-busca') return;
     if (!el.dataset.c) return;
     let v = el.type === 'checkbox' ? el.checked : el.value;
     if (el.dataset.c === 'ano') v = parseInt(v, 10) || null;
@@ -1082,12 +1095,6 @@ function telaFicha(p, existente) {
       el.style.background = s.cor; el.style.color = s.texto;
       $('#desc-status').textContent = s.desc;
     }
-    atualizarLaterais();
-  });
-  form.addEventListener('change', (e) => {
-    if (e.target.dataset.orgao === undefined) return;
-    ficha.d.orgao.orgaos = $$('[data-orgao]', form).filter((c) => c.checked).map((c) => c.dataset.orgao).join(' | ');
-    marcarSujo();
     atualizarLaterais();
   });
   // CPF e CNPJ: formata, confere o dígito e troca de campo se digitado no lugar errado
