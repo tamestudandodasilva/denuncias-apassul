@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.18**.
+- Versão atual: **1.4.19**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -239,6 +239,14 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   não abre. `codigosDenunciantes` só devolve números. A planilha real da
   APASSUL (00_Código_Denunciantes.xlsx) **nunca** vai para o repositório: a
   pessoa importa pelo programa, no computador dela.
+- 1.4.19: **um código por pessoa**. Cada denunciante de uma empresa tem o
+  código "número - inicial" (`M.siglasDenunciantes`: inicial do nome; se
+  repetir na empresa, duas letras "VA"; depois + inicial do último sobrenome;
+  depois + ordem). `M.chaveCodigoDen` normaliza ("6-v" = "6 - V"). Na ficha,
+  escolha em 2 passos: empresa → pessoa (ou "Só a empresa" = "6"). Em
+  Cadastros, cada pessoa aparece com o seu código e quantas denúncias o usam.
+  As denúncias antigas ficam como estão. A sigla sai do nome: mudar o nome ou
+  incluir alguém com a mesma inicial pode mudar a sigla.
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no

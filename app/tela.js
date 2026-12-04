@@ -1756,36 +1756,63 @@ async function escolherDenunciante(botao, entrada) {
     if (!(await destrancarDenunciantes())) return;
     lista = denunciantesLista;
   }
-  const atual = numeroCodigo(entrada.value);
+  const atual = codigoPessoa(entrada.value);
   let escolhido;
-  const r = await dialogo({
-    titulo: 'Escolher o denunciante',
-    largura: 720,
-    html: `<input class="entrada" id="den-esc-busca" placeholder="Buscar por código, empresa ou nome…" autocomplete="off" data-enter-proprio>
+  // 1º passo: a empresa
+  const empresas = () => `<input class="entrada" id="den-esc-busca" placeholder="Buscar por código, empresa ou nome…" autocomplete="off" data-enter-proprio>
       <div class="den-esc-lista">
         <button type="button" class="den-esc" data-cod=""><span class="mono">—</span><span class="fraco">Sem código</span></button>
-        ${lista.map((x) => `<button type="button" class="den-esc ${x.codigo === atual ? 'atual' : ''}" data-cod="${x.codigo}" data-busca="${esc(norm([x.codigo, x.empresa, ...(x.nomes || [])].join(' ')))}">
-          <span class="mono"><b>${x.codigo}</b></span><span><b>${esc(x.empresa || '—')}</b>${(x.nomes || []).length ? `<small>${(x.nomes || []).map(esc).join(' · ')}</small>` : ''}</span></button>`).join('')}
+        ${lista.map((x) => `<button type="button" class="den-esc ${x.codigo === atual.numero ? 'atual' : ''}" data-emp="${x.codigo}" data-busca="${esc(norm([x.codigo, x.empresa, ...(x.nomes || [])].join(' ')))}">
+          <span class="mono"><b>${x.codigo}</b></span><span><b>${esc(x.empresa || '—')}</b>${(x.nomes || []).length ? `<small>${(x.nomes || []).length} denunciante(s)</small>` : ''}</span>${(x.nomes || []).length ? '<span class="den-seta">›</span>' : ''}</button>`).join('')}
       </div>
-      ${lista.length ? '' : '<div class="vazio pequeno">A lista está vazia. Importe a planilha em Cadastros → Denunciantes.</div>'}`,
+      ${lista.length ? '' : '<div class="vazio pequeno">A lista está vazia. Importe a planilha em Cadastros → Denunciantes.</div>'}`;
+  // 2º passo: a pessoa daquela empresa
+  const pessoas = (x) => {
+    const sg = M.siglasDenunciantes(x.nomes || []);
+    return `<button type="button" class="btn pequeno" id="den-esc-voltar">‹ Empresas</button>
+      <div class="den-esc-empresa"><span class="mono"><b>${x.codigo}</b></span> <b>${esc(x.empresa || '—')}</b></div>
+      <div class="den-esc-lista">
+        ${(x.nomes || []).map((nome, i) => { const cod = `${x.codigo} - ${sg[i]}`; return `<button type="button" class="den-esc ${atual.chave === M.chaveCodigoDen(cod) ? 'atual' : ''}" data-cod="${esc(cod)}"><span class="mono"><b>${esc(cod)}</b></span><span><b>${esc(nome)}</b></span></button>`; }).join('')}
+        <button type="button" class="den-esc ${atual.chave === String(x.codigo) ? 'atual' : ''}" data-cod="${x.codigo}"><span class="mono"><b>${x.codigo}</b></span><span class="fraco">Só a empresa (sem saber a pessoa)</span></button>
+      </div>`;
+  };
+  await dialogo({
+    titulo: 'Escolher o denunciante',
+    largura: 720,
+    html: `<div id="den-esc-passo">${empresas()}</div>`,
     botoes: [{ rotulo: 'Cancelar', valor: null }],
     aoAbrir: (el, fechar) => {
-      const busca = $('#den-esc-busca', el);
-      busca.focus();
-      busca.addEventListener('input', () => { const q = norm(busca.value.trim()); $$('.den-esc[data-busca]', el).forEach((b) => { b.hidden = q && !b.dataset.busca.includes(q); }); });
-      $$('.den-esc', el).forEach((b) => b.addEventListener('click', () => { escolhido = b.dataset.cod; fechar(null); }));
-      $('.den-esc.atual', el)?.scrollIntoView({ block: 'center' });
+      const caixa = $('#den-esc-passo', el);
+      const ligar = () => {
+        const busca = $('#den-esc-busca', caixa);
+        if (busca) {
+          busca.focus();
+          busca.addEventListener('input', () => { const q = norm(busca.value.trim()); $$('.den-esc[data-busca]', caixa).forEach((b) => { b.hidden = q && !b.dataset.busca.includes(q); }); });
+        }
+        $('#den-esc-voltar', caixa)?.addEventListener('click', () => { caixa.innerHTML = empresas(); ligar(); });
+        $$('.den-esc', caixa).forEach((b) => b.addEventListener('click', () => {
+          if (b.dataset.emp) {
+            const x = lista.find((y) => y.codigo === +b.dataset.emp);
+            if ((x.nomes || []).length) { caixa.innerHTML = pessoas(x); ligar(); return; }
+            escolhido = String(x.codigo);
+          } else escolhido = b.dataset.cod;
+          fechar(null);
+        }));
+        $('.den-esc.atual', caixa)?.scrollIntoView({ block: 'center' });
+      };
+      ligar();
     },
   });
   if (escolhido === undefined) return;
-  // código antigo com complemento ("6 - V"): mantém se for o mesmo número
-  const novo = escolhido && atual === parseInt(escolhido, 10) ? entrada.value : escolhido;
+  const novo = escolhido;
   entrada.value = novo;
   entrada.dispatchEvent(new Event('input', { bubbles: true }));
   $('b', botao).textContent = novo || '—';
 }
 const numeroCodigo = (t) => { const m = String(t || '').match(/^\s*(\d+)/); return m ? parseInt(m[1], 10) : null; };
+const codigoPessoa = (t) => ({ numero: numeroCodigo(t), chave: M.chaveCodigoDen(t) });
 const usosDenunciante = (cod) => denuncias.filter((d) => numeroCodigo(d.codigoDenunciante) === cod).length;
+const usosPessoa = (cod) => denuncias.filter((d) => M.chaveCodigoDen(d.codigoDenunciante) === M.chaveCodigoDen(cod)).length;
 // a lista foi fechada no programa (tempo esgotado): volta para as outras listas
 function listaFechou(p, err) {
   if (err.codigo !== 'PROTEGIDO') return false;
@@ -1809,7 +1836,7 @@ function telaDenunciantes(p) {
         ${lista.map((x) => `<tr data-id="${esc(x.id)}" data-busca="${esc(norm([x.codigo, x.empresa, ...(x.nomes || []), x.observacao].join(' ')))}">
           <td class="mono"><b>${x.codigo}</b></td>
           <td>${esc(x.empresa || '—')}${x.observacao ? `<div class="fraco quebra">${esc(x.observacao)}</div>` : ''}</td>
-          <td>${(x.nomes || []).map(esc).join('<br>') || '<span class="fraco">—</span>'}</td>
+          <td>${(() => { const sg = M.siglasDenunciantes(x.nomes || []); return (x.nomes || []).map((nome, i) => { const cod = `${x.codigo} - ${sg[i]}`; const u = usosPessoa(cod); return `<div class="den-pessoa"><span class="mono den-sigla">${esc(cod)}</span> ${esc(nome)}${u ? ` <span class="marcador" title="Denúncias com ${esc(cod)}">${u}</span>` : ''}</div>`; }).join(''); })() || '<span class="fraco">—</span>'}</td>
           <td>${usosDenunciante(x.codigo) || ''}</td>
           <td class="acoes-linha"><button class="btn pequeno den-editar">Editar</button><button class="btn pequeno perigo den-excluir">Excluir</button></td>
         </tr>`).join('')}

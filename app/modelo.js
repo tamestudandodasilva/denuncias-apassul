@@ -375,6 +375,24 @@
   }
   const separarCulturas = (t) => String(t || '').split(/\s*(?:[,;\/+|]|\be\b)\s*/i).map((x) => x.trim()).filter((x) => x && !/^[-x*?]$/i.test(x));
 
+  // Denunciantes: cada pessoa de uma empresa tem o código "número - inicial" (ex.: "6 - V").
+  // Mesma inicial na mesma empresa: duas letras do nome ("6 - VA"); ainda igual: + inicial do
+  // último sobrenome; ainda igual: + ordem.
+  function siglasDenunciantes(nomes) {
+    const limpa = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+    const partes = nomes.map(limpa);
+    let sg = partes.map((p) => (p[0] || '?')[0]);
+    const repetidas = (l) => l.map((x, i) => l.indexOf(x) !== i || l.lastIndexOf(x) !== i);
+    let rep = repetidas(sg);
+    sg = sg.map((x, i) => (rep[i] ? (partes[i][0] || '?').slice(0, 2) : x)); // "VI", "VA"
+    rep = repetidas(sg);
+    sg = sg.map((x, i) => (rep[i] && partes[i].length > 1 ? x + partes[i][partes[i].length - 1][0] : x));
+    rep = repetidas(sg);
+    return sg.map((x, i) => (rep[i] ? x + (i + 1) : x));
+  }
+  // "6-v", "6 - V", " 6 -V " → "6 - V"; "6" → "6"
+  const chaveCodigoDen = (t) => { const m = String(t || '').trim().match(/^(\d+)\s*(?:-\s*([A-Za-z0-9]+))?/); return m ? m[1] + (m[2] ? ' - ' + m[2].toUpperCase() : '') : ''; };
+
   // O campo "Outras culturas" saiu (1.4.16): o texto vira cultura da lista, marcada.
   function absorverOutrasCulturas(cad, denuncias, acoes) {
     let n = 0;
@@ -532,7 +550,7 @@
     STATUS, STATUS_ABERTOS, ETAPAS, FORMAS, CULTURAS, ORGAOS, OPERACOES, PARCEIROS, SITUACAO_ORGAO, RESUMOS_RETORNO,
     novaDenuncia, chaveProtocolo, proximoProtocolo, proximoNumero, lerCoordenadas, soDigitos, checklist,
     lerOrgaos, arrumarOrgaos, novoOrgao, converterOrgaos, separarPorRotulo, novoParceiro, converterParceiros, formatarCPF, formatarCNPJ, cpfValido, cnpjValido, separarDocumentos, moverDocumentos,
-    ORGAOS_PADRAO, PARCEIROS_PADRAO, CAMPOS_CADASTRO, CHAVE_BLOCO, chaveNome, novoCadastro, cadastrosPadrao, completarCadastros, definirCadastros, CULTURAS_PADRAO, acharOuCriarCultura, retirarAndamento,
+    ORGAOS_PADRAO, PARCEIROS_PADRAO, CAMPOS_CADASTRO, CHAVE_BLOCO, chaveNome, novoCadastro, cadastrosPadrao, completarCadastros, definirCadastros, CULTURAS_PADRAO, acharOuCriarCultura, siglasDenunciantes, chaveCodigoDen, retirarAndamento,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else raiz.Modelo = api;

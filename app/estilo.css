@@ -1191,3 +1191,8 @@ details.acao-sugestoes { display: block; }
 .den-esc.atual { border-color: var(--marca); box-shadow: 0 0 0 1px var(--marca) inset; }
 .den-esc small { display: block; color: var(--texto-3); margin-top: 2px; }
 .den-esc[hidden] { display: none; }
+.den-esc { grid-template-columns: 76px 1fr auto; }
+.den-seta { font-size: 20px; line-height: 1; color: var(--texto-3); align-self: center; }
+.den-esc-empresa { margin: 12px 0 2px; font-size: 15px; }
+.den-pessoa { padding: 1px 0; }
+.den-sigla { display: inline-block; min-width: 58px; color: var(--texto-3); font-size: 12.5px; }
