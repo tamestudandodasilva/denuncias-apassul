@@ -28,11 +28,6 @@ contextBridge.exposeInMainWorld('api', {
   aplicarLote: chamar('aplicarLote'),
   lerPadronizacao: chamar('lerPadronizacao'),
   ignorarPadronizacao: chamar('ignorarPadronizacao'),
-  // fontes públicas
-  buscarFontes: chamar('buscarFontes'),
-  relatorioFontes: chamar('relatorioFontes'),
-  lerConfigFontes: chamar('lerConfigFontes'),
-  salvarConfigFontes: chamar('salvarConfigFontes'),
   // ações de combate
   listarAcoes: chamar('listarAcoes'),
   salvarAcao: chamar('salvarAcao'),
