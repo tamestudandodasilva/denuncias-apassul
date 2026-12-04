@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.11**.
+- Versão atual: **1.4.12**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -121,6 +121,12 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   municípios" voltou para baixo da lista de denúncias da ação, como acordeão
   (recolhido; clicar no título abre; lembra a última escolha em localStorage
   `sugestoesAbertas`; mostra até 60, com rolagem).
+- 1.4.12: **Relatório da ação em PDF** (botão "Relatório PDF" no topo da
+  ação salva): números, ficha, denúncias com a situação na ação, linha do
+  tempo, resultado, observações e miniaturas dos anexos. `app/relatorio.js`
+  monta o HTML; o canal `gerarPdf` imprime numa janela escondida sem
+  JavaScript (printToPDF, A4, rodapé com páginas), salva onde a pessoa
+  escolher e abre o PDF. Não leva CPF/CNPJ nem contato dos denunciados.
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no

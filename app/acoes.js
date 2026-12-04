@@ -10,6 +10,7 @@
 
 const filtrosAcoes = { busca: '', tipo: '', situacao: '', ano: '', quem: '', cultura: '' };
 
+const ICONE_PDF = '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 12v6M9.5 15.5 12 18l2.5-2.5"/></svg>';
 const tipoAcao = (id) => M.TIPOS_ACAO.find((t) => t.id === id) || M.TIPOS_ACAO[1];
 const situacaoAcao = (id) => M.SITUACAO_ACAO.find((s) => s.id === id) || M.SITUACAO_ACAO[0];
 const chipTipo = (id) => { const t = tipoAcao(id); return `<span class="chip" style="background:${t.cor};color:${t.texto}">${esc(t.nome)}</span>`; };
@@ -176,7 +177,7 @@ function telaAcao(p, param) {
 
   p.innerHTML = cabecalho(nova ? 'Nova ação' : esc(a.titulo),
     nova ? '' : `Ação ${esc(a.codigo)} · registrada em ${new Date(a.criadoEm).toLocaleDateString('pt-BR')}`,
-    `<button class="btn" id="ac-voltar">${ICONE.voltar}Voltar</button>`) + `
+    `${nova ? '' : `<button class="btn" id="ac-pdf" title="Relatório da ação em PDF, para enviar a um órgão ou à diretoria">${ICONE_PDF}Relatório PDF</button>`}<button class="btn" id="ac-voltar">${ICONE.voltar}Voltar</button>`) + `
   <div class="conteudo">
     <div class="ficha-acao" id="form-acao">
       <section class="cartao acao-topo acao-colorida" style="--cor-acao:${corAcao(a)}">
@@ -489,6 +490,12 @@ function telaAcao(p, param) {
     if (nova) ir('acoes'); else ir('acao', a.id);
   };
   $('#ac-voltar').onclick = () => ir('acoes');
+  if ($('#ac-pdf')) $('#ac-pdf').onclick = (e) => {
+    if (fichaAcao.sujo) { avisar('Salve ou cancele as alterações antes de gerar o relatório.', true); return; }
+    ocupado(e.currentTarget, async () => {
+      try { if (await Relatorio.acao(a)) avisar('Relatório salvo.'); } catch (err) { avisar(err.message, true); }
+    });
+  };
   if ($('#ac-excluir')) $('#ac-excluir').onclick = async () => {
     if (!(await confirmar(`Excluir a ação ${esc(a.codigo)}?`, 'Ela sai da lista. As denúncias continuam como estão. Uma cópia de segurança é feita antes, e o registro fica guardado na lixeira interna do banco.', 'Excluir', true))) return;
     try {

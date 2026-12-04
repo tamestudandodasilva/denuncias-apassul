@@ -1046,6 +1046,43 @@ ipcMain.handle('removerAnexo', resposta((tipo, id, anexoId) => {
   return dono;
 }));
 
+// ---------- Relatório em PDF ----------
+// A tela monta o HTML (só texto e imagens embutidas); aqui ele vira PDF numa janela
+// escondida, sem JavaScript, e é salvo onde a pessoa escolher.
+ipcMain.handle('gerarPdf', resposta(async (html, nomeSugerido) => {
+  exigirAberto();
+  if (typeof html !== 'string' || html.length > 60 * 1024 * 1024) throw new Error('Relatório inválido.');
+  const r = await dialog.showSaveDialog(janela, {
+    title: 'Salvar relatório em PDF',
+    defaultPath: path.join(app.getPath('documents'), nomeSeguro(String(nomeSugerido || 'Relatório')).replace(/\.pdf$/i, '') + '.pdf'),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  fs.mkdirSync(PASTA_ABERTOS, { recursive: true });
+  const tmp = path.join(PASTA_ABERTOS, 'relatorio-' + crypto.randomBytes(6).toString('hex') + '.html');
+  fs.writeFileSync(tmp, html, 'utf8');
+  const w = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { javascript: false, sandbox: true, contextIsolation: true } });
+  try {
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.webContents.on('will-navigate', (e) => e.preventDefault());
+    await w.loadFile(tmp);
+    const pdf = await w.webContents.printToPDF({
+      pageSize: 'A4',
+      printBackground: true,
+      margins: { top: 0.5, bottom: 0.6, left: 0.5, right: 0.5 },
+      displayHeaderFooter: true,
+      headerTemplate: '<span></span>',
+      footerTemplate: '<div style="width:100%;font-size:8px;color:#8a968f;padding:0 12mm;display:flex;justify-content:space-between;font-family:Segoe UI,Arial,sans-serif"><span>APASSUL · Protocolo Denúncias</span><span>Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div>',
+    });
+    fs.writeFileSync(r.filePath, pdf);
+  } finally {
+    w.destroy();
+    try { fs.unlinkSync(tmp); } catch { /* já apagado */ }
+  }
+  shell.openPath(r.filePath);
+  return r.filePath;
+}));
+
 // ---------- Padronização ----------
 const CAMPOS_PADRONIZAVEIS = ['denunciado.municipios', 'denunciado.municipio', 'denunciado.localidade',
   'denunciado.nome', 'denunciado.empresa', 'denunciado.cnpj', 'denunciado.cpf', 'denunciado.contato'];
