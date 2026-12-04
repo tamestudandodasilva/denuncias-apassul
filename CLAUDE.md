@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.7**.
+- Versão atual: **1.4.9**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -27,6 +27,9 @@ denúncias de sementes piratas da APASSUL. Tudo em português.
   e anexos cifrados na pasta `anexos/`.
 - `preload.js` expõe `window.api`.
 - `app/`: index.html, tela.js (quase todas as telas), acoes.js (aba Ações),
+  anexos.js (grade de miniaturas e visualizador, usado nas ações e denúncias),
+  vendor/pdfjs (pdf.js da Mozilla, copiado de `node_modules/pdfjs-dist`;
+  `pdfjs-dist` fica em devDependencies para não ir inteiro no programa),
   modelo.js, estilo.css, padronizar.js, autocompletar.js, listas.js, vida.js,
   municipios.js.
 - Os scripts da tela são clássicos e dividem variáveis globais:
@@ -86,6 +89,20 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   70c1358, se um dia quiser aproveitar algo. Antes de refazer algo assim,
   perguntar como quero o visual.
 - 1.4.8: igual à 1.4.6 (fontes públicas retiradas).
+- 1.4.9: anexos em **miniaturas**, nas ações e agora também nas denúncias
+  (seção "6 · Anexos", depois de salvar). Foto, print, vídeo (1º quadro e
+  duração), PDF (1ª página e nº de páginas), conversa do WhatsApp (.txt ou .zip
+  exportado, em balões), Word/LibreOffice (começo do texto), Excel .xlsx e
+  CSV (grade com as primeiras linhas), foto do iPhone HEIC (decodificada no
+  main com `heic-decode`; a montagem apaga as cópias da libheif que não usa),
+  ZIP com fotos (mosaico); o resto (.xls/.doc antigos, áudio) vira um quadro
+  colorido com a extensão. Canal `previaAnexo` para HEIC, xlsx e fotos do ZIP. Clicar abre dentro do programa (setas ← →,
+  Esc); o que não dá para mostrar tem "Abrir no Windows". Anexa pelo botão,
+  arrastando arquivos ou com Ctrl+V (print). As miniaturas são feitas uma vez
+  e guardadas cifradas como `<id do anexo>-m.anexo`. Canais genéricos
+  `anexar`, `anexarDados`, `lerAnexo`, `textoDoAnexo`, `miniaturas`,
+  `salvarMiniatura`, `abrirAnexo`, `removerAnexo` com (tipo 'acao'|'denuncia', id).
+  O `salvar` da denúncia preserva `anexos`/`anexosRemovidos` do banco.
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no

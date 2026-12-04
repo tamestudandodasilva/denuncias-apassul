@@ -1146,6 +1146,8 @@ function telaFicha(p, existente) {
         ${campo('', 'observacoes', { tipo: 'textarea', linhas: 5 })}
       </div></section>
 
+      <section class="cartao"><h3>6 · Anexos <small id="n-anexos-den">${(d.anexos || []).length || ''}</small></h3><div class="corpo" id="anexos-den">${nova ? '<div class="vazio pequeno">Disponível depois de salvar a denúncia.</div>' : ''}</div></section>
+
       ${nova ? '' : secaoLinhaTempoDenuncia(d)}
 
       <div class="barra-salvar">
@@ -1167,6 +1169,19 @@ function telaFicha(p, existente) {
 
   const fontes = fontesSugestoes();
   $$('[data-sug]', p).filter((inp) => !inp.closest('#lista-parceiros')).forEach((inp) => autocompletar(inp, { fonte: fontes[inp.dataset.sug] }));
+
+  // anexos são gravados na hora, por fora do Salvar da ficha
+  if (!nova) {
+    Anexos.montar($('#anexos-den'), { tipo: 'denuncia', id: d.id, anexos: d.anexos || [], nome: 'denúncia' }, (reg) => {
+      d.anexos = reg.anexos;
+      const i = denuncias.findIndex((x) => x.id === reg.id);
+      if (i >= 0) denuncias[i] = { ...denuncias[i], anexos: reg.anexos, anexosRemovidos: reg.anexosRemovidos, historico: reg.historico, atualizadoEm: reg.atualizadoEm };
+      if (ficha.original) { ficha.original.anexos = reg.anexos; ficha.original.historico = reg.historico; }
+      $('#n-anexos-den').textContent = (reg.anexos || []).length || '';
+      const h = $('.lateral-ficha .historico');
+      if (h) h.innerHTML = (reg.historico || []).slice().reverse().map((x) => `<li><time>${new Date(x.quando).toLocaleString('pt-BR')} · ${esc(x.usuario || '')}</time>${esc(x.texto)}</li>`).join('');
+    });
+  }
 
   const form = $('#form-ficha');
   const marcarSujo = () => {

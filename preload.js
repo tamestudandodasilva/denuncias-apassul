@@ -32,8 +32,15 @@ contextBridge.exposeInMainWorld('api', {
   listarAcoes: chamar('listarAcoes'),
   salvarAcao: chamar('salvarAcao'),
   excluirAcao: chamar('excluirAcao'),
-  anexarArquivos: chamar('anexarArquivos'),
+  // anexos (ações e denúncias)
+  anexar: chamar('anexar'),
+  anexarDados: chamar('anexarDados'),
   abrirAnexo: chamar('abrirAnexo'),
+  lerAnexo: chamar('lerAnexo'),
+  textoDoAnexo: chamar('textoDoAnexo'),
+  previaAnexo: chamar('previaAnexo'),
+  miniaturas: chamar('miniaturas'),
+  salvarMiniatura: chamar('salvarMiniatura'),
   removerAnexo: chamar('removerAnexo'),
   // planilhas e cópias
   escolherPlanilha: chamar('escolherPlanilha'),

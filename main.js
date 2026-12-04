@@ -402,6 +402,7 @@ ipcMain.handle('salvar', resposta((d) => {
     if (!reg.protocolo) reg.protocolo = Modelo.proximoProtocolo(lista, reg.ano);
     else if (lista.some((x) => Modelo.chaveProtocolo(x.protocolo) === Modelo.chaveProtocolo(reg.protocolo))) throw new Error(`O protocolo ${reg.protocolo} já existe.`);
     reg.criadoEm = agora;
+    delete reg.anexos; delete reg.anexosRemovidos; // anexos só entram por 'anexar'
     reg.historico = [{ quando: agora, usuario: quem(), texto: `Denúncia registrada (situação: ${reg.status})` }];
     lista.push(reg);
   } else {
@@ -412,6 +413,9 @@ ipcMain.handle('salvar', resposta((d) => {
       throw new Error(`O protocolo ${reg.protocolo} já existe.`);
     }
     const mudancas = descreverMudancas(antes, reg);
+    // anexos são gravados na hora, por fora da ficha: ficam como estão no banco
+    if (antes.anexos) reg.anexos = antes.anexos; else delete reg.anexos;
+    if (antes.anexosRemovidos) reg.anexosRemovidos = antes.anexosRemovidos; else delete reg.anexosRemovidos;
     reg.historico = [...(antes.historico || [])];
     if (mudancas.length) reg.historico.push({ quando: agora, usuario: quem(), texto: 'Alterado: ' + mudancas.join('; ') });
     lista[i] = reg;
@@ -696,68 +700,251 @@ ipcMain.handle('excluirAcao', resposta((id) => {
   return true;
 }));
 
-ipcMain.handle('anexarArquivos', resposta(async (id) => {
-  exigirAberto();
-  acharAcao(id);
-  const r = await dialog.showOpenDialog(janela, {
-    title: 'Escolha os arquivos ou fotos da ação',
-    properties: ['openFile', 'multiSelections'],
-    filters: [
-      { name: 'Fotos, documentos e planilhas', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'bmp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'txt', 'odt', 'ods', 'ppt', 'pptx', 'zip', 'mp4', 'mov', 'mp3', 'ogg', 'opus', 'm4a'] },
-      { name: 'Todos os arquivos', extensions: ['*'] },
-    ],
-  });
-  if (r.canceled || !r.filePaths.length) return { acao: acharAcao(id), grandes: [] };
+// ---------- Anexos (das ações e das denúncias) ----------
+// tipo 'acao' ou 'denuncia'; o registro dono guarda a lista em .anexos
+function donoDoAnexo(tipo, id) {
+  if (tipo === 'acao') return acharAcao(id);
+  if (tipo === 'denuncia') {
+    const d = banco.banco.denuncias.find((x) => x.id === id);
+    if (!d) throw new Error('Denúncia não encontrada. Salve a denúncia antes de anexar.');
+    return d;
+  }
+  throw new Error('Tipo de anexo desconhecido.');
+}
+
+function registrarNoDono(tipo, dono, txt) {
+  if (tipo === 'acao') registrarNaAcao(dono, txt);
+  else {
+    dono.historico = dono.historico || [];
+    dono.historico.push({ quando: new Date().toISOString(), usuario: quem(), texto: txt });
+  }
+  dono.atualizadoEm = new Date().toISOString();
+}
+
+function acharAnexo(tipo, id, anexoId) {
+  const anexo = (donoDoAnexo(tipo, id).anexos || []).find((x) => x.id === anexoId);
+  if (!anexo) throw new Error('Anexo não encontrado.');
+  return anexo;
+}
+
+const nomeSeguro = (n) => String(n || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim().slice(0, 200) || 'anexo';
+const extensao = (n) => (path.extname(String(n)).slice(1).toLowerCase().slice(0, 10).replace(/[^a-z0-9]/g, ''));
+
+// Grava os arquivos e põe na lista do dono; devolve o dono atualizado
+function guardarAnexos(tipo, id, arquivos) {
   const grandes = [];
   const novos = [];
-  for (const arq of r.filePaths) {
-    const st = fs.statSync(arq);
-    if (st.size > LIMITE_ANEXO) { grandes.push(path.basename(arq)); continue; }
+  for (const { nome, ler, tamanho } of arquivos) {
+    if (tamanho > LIMITE_ANEXO) { grandes.push(nome); continue; }
     const anexo = {
       id: 'x' + crypto.randomBytes(8).toString('hex'),
-      nome: path.basename(arq).slice(0, 200),
-      tamanho: st.size,
-      tipo: path.extname(arq).slice(1).toLowerCase().slice(0, 10),
+      nome: nomeSeguro(nome),
+      tamanho,
+      tipo: extensao(nome),
       quando: new Date().toISOString(),
       por: quem(),
     };
-    banco.gravarAnexo(anexo.id, fs.readFileSync(arq));
+    banco.gravarAnexo(anexo.id, ler());
     novos.push(anexo);
   }
-  const a = acharAcao(id); // pode ter mudado enquanto a janela de escolha estava aberta
+  const dono = donoDoAnexo(tipo, id); // pode ter mudado enquanto a janela de escolha estava aberta
   if (novos.length) {
-    a.anexos = [...(a.anexos || []), ...novos];
-    registrarNaAcao(a, `Anexado: ${novos.map((x) => x.nome).join(', ')}`);
-    a.atualizadoEm = new Date().toISOString();
+    dono.anexos = [...(dono.anexos || []), ...novos];
+    registrarNoDono(tipo, dono, `Anexado: ${novos.map((x) => x.nome).join(', ')}`);
     banco.gravar();
   }
-  return { acao: a, grandes };
+  return { dono, grandes, novos: novos.map((x) => x.id) };
+}
+
+ipcMain.handle('anexar', resposta(async (tipo, id) => {
+  exigirAberto();
+  donoDoAnexo(tipo, id);
+  const r = await dialog.showOpenDialog(janela, {
+    title: 'Escolha os arquivos para anexar',
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: 'Todos os arquivos', extensions: ['*'] },
+      { name: 'Fotos e prints', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'bmp'] },
+      { name: 'Vídeos e áudios', extensions: ['mp4', 'mov', 'webm', 'mkv', '3gp', 'avi', 'mp3', 'ogg', 'opus', 'm4a', 'aac', 'wav'] },
+      { name: 'Documentos e conversas', extensions: ['pdf', 'doc', 'docx', 'odt', 'txt', 'xls', 'xlsx', 'ods', 'csv', 'ppt', 'pptx', 'zip'] },
+    ],
+  });
+  if (r.canceled || !r.filePaths.length) return { dono: donoDoAnexo(tipo, id), grandes: [], novos: [] };
+  return guardarAnexos(tipo, id, r.filePaths.map((arq) => ({
+    nome: path.basename(arq), tamanho: fs.statSync(arq).size, ler: () => fs.readFileSync(arq),
+  })));
 }));
 
-ipcMain.handle('abrirAnexo', resposta(async (id, anexoId) => {
+// Arquivos arrastados para a tela ou prints colados (Ctrl+V)
+ipcMain.handle('anexarDados', resposta((tipo, id, arquivos) => {
   exigirAberto();
-  const anexo = (acharAcao(id).anexos || []).find((x) => x.id === anexoId);
-  if (!anexo) throw new Error('Anexo não encontrado.');
+  donoDoAnexo(tipo, id);
+  const lista = (Array.isArray(arquivos) ? arquivos : []).slice(0, 100).filter((a) => a && a.bytes);
+  return guardarAnexos(tipo, id, lista.map((a) => {
+    const buf = Buffer.from(a.bytes);
+    return { nome: String(a.nome || 'anexo'), tamanho: buf.length, ler: () => buf };
+  }));
+}));
+
+ipcMain.handle('abrirAnexo', resposta(async (tipo, id, anexoId) => {
+  exigirAberto();
+  const anexo = acharAnexo(tipo, id, anexoId);
   const pasta = path.join(PASTA_ABERTOS, anexo.id);
   fs.mkdirSync(pasta, { recursive: true });
-  const destino = path.join(pasta, anexo.nome.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'anexo');
+  const destino = path.join(pasta, nomeSeguro(anexo.nome));
   fs.writeFileSync(destino, banco.lerAnexo(anexo.id));
   const erro = await shell.openPath(destino);
   if (erro) throw new Error('O Windows não conseguiu abrir este arquivo: ' + erro);
   return true;
 }));
 
-ipcMain.handle('removerAnexo', resposta((id, anexoId) => {
+// Conteúdo do arquivo, para a miniatura e para ver dentro do programa
+ipcMain.handle('lerAnexo', resposta((tipo, id, anexoId) => {
   exigirAberto();
-  const a = acharAcao(id);
-  const i = (a.anexos || []).findIndex((x) => x.id === anexoId);
+  return banco.lerAnexo(acharAnexo(tipo, id, anexoId).id);
+}));
+
+// Primeiras linhas de documentos do Word/LibreOffice, planilhas e conversas exportadas do WhatsApp (.zip)
+const XML_TEXTO = {
+  docx: [/^word\/document\.xml$/], odt: [/^content\.xml$/], ods: [/^content\.xml$/],
+  pptx: [/^ppt\/slides\/slide\d+\.xml$/], xlsx: [/^xl\/sharedStrings\.xml$/],
+};
+ipcMain.handle('textoDoAnexo', resposta(async (tipo, id, anexoId) => {
+  exigirAberto();
+  const anexo = acharAnexo(tipo, id, anexoId);
+  const JSZip = require('jszip');
+  const zip = await JSZip.loadAsync(banco.lerAnexo(anexo.id));
+  const nomes = Object.keys(zip.files).filter((n) => !zip.files[n].dir);
+  if (anexo.tipo === 'zip') {
+    const conversa = nomes.find((n) => /(^|\/)_?chat\.txt$/i.test(n)) || nomes.find((n) => /conversa.*\.txt$/i.test(n)) || nomes.find((n) => /\.txt$/i.test(n));
+    const texto = conversa ? (await zip.file(conversa).async('string')).slice(0, 3000) : '';
+    return { texto, conversa: !!conversa, arquivos: nomes.length, nomes: nomes.slice(0, 300), fotos: nomes.filter((n) => /\.(jpe?g|png|webp|gif)$/i.test(n)).length };
+  }
+  const padroes = XML_TEXTO[anexo.tipo];
+  if (!padroes) return { texto: '' };
+  const partes = nomes.filter((n) => padroes.some((p) => p.test(n))).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).slice(0, 3);
+  let texto = '';
+  for (const p of partes) {
+    const xml = (await zip.file(p).async('string')).slice(0, 400000);
+    texto += xml.replace(/<\/(w:p|text:p|text:h|a:p|si)>/g, '\n').replace(/<[^>]+>/g, '')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&') + '\n';
+    if (texto.length > 3000) break;
+  }
+  return { texto: texto.replace(/\n{3,}/g, '\n\n').trim().slice(0, 3000) };
+}));
+
+// Prévias que a tela não consegue fazer sozinha:
+//  - foto do iPhone (HEIC): decodificada aqui e reduzida
+//  - planilha do Excel (xlsx): primeiras linhas da primeira aba
+//  - ZIP com fotos: as primeiras fotos de dentro
+function reduzirRgba(img, maximo) {
+  const f = Math.max(1, Math.ceil(Math.max(img.width, img.height) / maximo));
+  if (f === 1) return { largura: img.width, altura: img.height, rgba: Buffer.from(img.data.buffer, img.data.byteOffset, img.data.byteLength) };
+  const w = Math.floor(img.width / f), h = Math.floor(img.height / f);
+  const out = Buffer.alloc(w * h * 4);
+  const src = img.data;
+  const area = f * f;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let r = 0, g = 0, b = 0;
+      for (let dy = 0; dy < f; dy++) {
+        let p = ((y * f + dy) * img.width + x * f) * 4;
+        for (let dx = 0; dx < f; dx++, p += 4) { r += src[p]; g += src[p + 1]; b += src[p + 2]; }
+      }
+      const o = (y * w + x) * 4;
+      out[o] = r / area; out[o + 1] = g / area; out[o + 2] = b / area; out[o + 3] = 255;
+    }
+  }
+  return { largura: w, altura: h, rgba: out };
+}
+
+const valorCelula = (v) => {
+  if (v == null) return '';
+  if (v instanceof Date) return v.toLocaleDateString('pt-BR', { timeZone: 'UTC' });
+  if (typeof v === 'object') {
+    if (v.richText) return v.richText.map((t) => t.text).join('');
+    if ('result' in v) return valorCelula(v.result);
+    if (v.text) return String(v.text);
+    if (v.error) return String(v.error);
+    return '';
+  }
+  return String(v);
+};
+
+ipcMain.handle('previaAnexo', resposta(async (tipo, id, anexoId) => {
+  exigirAberto();
+  const anexo = acharAnexo(tipo, id, anexoId);
+  const buf = banco.lerAnexo(anexo.id);
+  if (['heic', 'heif'].includes(anexo.tipo)) {
+    const img = await require('heic-decode')({ buffer: buf });
+    return { tipo: 'imagem', ...reduzirRgba(img, 2000) };
+  }
+  if (anexo.tipo === 'xlsx') {
+    const ExcelJS = require('exceljs');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+    const abas = [];
+    wb.eachSheet((ws) => {
+      if (abas.length >= 5) return;
+      const linhas = [];
+      const nCol = Math.min(ws.columnCount || 0, 20);
+      ws.eachRow({ includeEmpty: false }, (row) => {
+        if (linhas.length >= 300) return;
+        const l = [];
+        for (let c = 1; c <= nCol; c++) l.push(valorCelula(row.getCell(c).value).slice(0, 200));
+        linhas.push(l);
+      });
+      abas.push({ nome: ws.name, linhas, total: ws.actualRowCount || linhas.length });
+    });
+    return { tipo: 'planilha', abas };
+  }
+  if (anexo.tipo === 'zip') {
+    const JSZip = require('jszip');
+    const zip = await JSZip.loadAsync(buf);
+    const fotos = Object.keys(zip.files).filter((n) => !zip.files[n].dir && /\.(jpe?g|png|webp|gif)$/i.test(n) && !/(^|\/)__MACOSX\//.test(n)).slice(0, 4);
+    const imagens = [];
+    for (const n of fotos) {
+      const b = await zip.file(n).async('nodebuffer');
+      if (b.length <= 15 * 1024 * 1024) imagens.push(b);
+    }
+    return { tipo: 'fotos', imagens };
+  }
+  return { tipo: 'nenhuma' };
+}));
+
+// Miniaturas: feitas uma vez pela tela e guardadas cifradas junto com o anexo
+const idMiniatura = (anexoId) => anexoId + '-m';
+ipcMain.handle('miniaturas', resposta((tipo, id) => {
+  exigirAberto();
+  const r = {};
+  for (const x of donoDoAnexo(tipo, id).anexos || []) {
+    try {
+      if (fs.existsSync(banco.arquivoAnexo(idMiniatura(x.id)))) r[x.id] = JSON.parse(banco.lerAnexo(idMiniatura(x.id)).toString('utf8'));
+    } catch { /* sem miniatura: a tela faz de novo */ }
+  }
+  return r;
+}));
+
+ipcMain.handle('salvarMiniatura', resposta((tipo, id, anexoId, mini) => {
+  exigirAberto();
+  acharAnexo(tipo, id, anexoId);
+  const img = String((mini && mini.img) || '');
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 400 * 1024) throw new Error('Miniatura inválida.');
+  const info = texto(mini.info, 60);
+  banco.gravarAnexo(idMiniatura(anexoId), Buffer.from(JSON.stringify({ img, info }), 'utf8'));
+  return true;
+}));
+
+ipcMain.handle('removerAnexo', resposta((tipo, id, anexoId) => {
+  exigirAberto();
+  const dono = donoDoAnexo(tipo, id);
+  const i = (dono.anexos || []).findIndex((x) => x.id === anexoId);
   if (i < 0) throw new Error('Anexo não encontrado.');
-  const [tirado] = a.anexos.splice(i, 1);
-  a.anexosRemovidos = [...(a.anexosRemovidos || []), { ...tirado, removidoEm: new Date().toISOString(), removidoPor: quem() }];
-  registrarNaAcao(a, `Anexo removido: ${tirado.nome}`);
-  a.atualizadoEm = new Date().toISOString();
+  const [tirado] = dono.anexos.splice(i, 1);
+  dono.anexosRemovidos = [...(dono.anexosRemovidos || []), { ...tirado, removidoEm: new Date().toISOString(), removidoPor: quem() }];
+  registrarNoDono(tipo, dono, `Anexo removido: ${tirado.nome}`);
   banco.gravar();
-  return a;
+  return dono;
 }));
 
 // ---------- Padronização ----------

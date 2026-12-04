@@ -50,18 +50,6 @@ function resultadoCurto(a) {
   if (r.autuacoes) partes.push(`${r.autuacoes} autuaç${r.autuacoes === '1' ? 'ão' : 'ões'}`);
   return partes.join(' · ');
 }
-function tamanhoArquivo(b) {
-  if (b < 1024) return b + ' B';
-  if (b < 1024 * 1024) return Math.round(b / 1024) + ' KB';
-  return (b / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' MB';
-}
-const EH_FOTO = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'bmp'];
-const ICONE_ARQ = {
-  foto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>',
-  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8z"/><path d="M14 2.5V8h5.5M8.5 13h7M8.5 17h5"/></svg>',
-  clipe: '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 11.5-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>',
-};
-
 // ---------------------------------------------------------------------
 //  Lista de ações
 // ---------------------------------------------------------------------
@@ -238,7 +226,7 @@ function telaAcao(p, param) {
         ${campoA('Descrição', 'resultado.descricao', { tipo: 'textarea', classe: 'ocupa-tudo', linhas: 2 })}
       </div></section>
 
-      <section class="cartao"><h3>Anexos e fotos <small id="ac-n-anexos"></small></h3><div class="corpo" id="ac-anexos"></div></section>
+      <section class="cartao"><h3>Anexos <small id="ac-n-anexos"></small></h3><div class="corpo" id="ac-anexos"></div></section>
 
       <section class="cartao"><h3>Observações</h3><div class="corpo">
         ${campoA('', 'observacoes', { tipo: 'textarea', linhas: 3 })}
@@ -453,44 +441,17 @@ function telaAcao(p, param) {
   // ---- anexos ----
   const desenharAnexos = () => {
     const caixa = $('#ac-anexos');
-    const lista = a.anexos || [];
-    $('#ac-n-anexos').textContent = lista.length || '';
+    $('#ac-n-anexos').textContent = (a.anexos || []).length || '';
     if (nova) {
       caixa.innerHTML = '<div class="vazio pequeno">Disponível depois de salvar a ação.</div>';
       return;
     }
-    caixa.innerHTML = `${lista.length ? `<div class="anexos">${lista.map((x) => `<div class="anexo" data-id="${esc(x.id)}">
-        <span class="anexo-icone ${EH_FOTO.includes(x.tipo) ? 'foto' : ''}">${EH_FOTO.includes(x.tipo) ? ICONE_ARQ.foto : ICONE_ARQ.doc}</span>
-        <span class="anexo-info"><b title="${esc(x.nome)}">${esc(x.nome)}</b><span class="fraco">${tamanhoArquivo(x.tamanho)} · ${new Date(x.quando).toLocaleDateString('pt-BR')} · ${esc(x.por || '')}</span></span>
-        <button type="button" class="btn pequeno" data-abrir-anexo="${esc(x.id)}">Abrir</button>
-        <button type="button" class="btn pequeno perigo" data-tirar-anexo="${esc(x.id)}" title="Remover anexo">×</button>
-      </div>`).join('')}</div>` : '<div class="vazio pequeno">Nenhum arquivo anexado.</div>'}
-      <button type="button" class="btn" id="ac-anexar" style="margin-top:10px">${ICONE_ARQ.clipe}Anexar arquivos ou fotos</button>`;
-    $('#ac-anexar').onclick = async (ev) => {
-      const btn = ev.currentTarget;
-      btn.disabled = true; btn.classList.add('carregando');
-      try {
-        const r = await chamar('anexarArquivos', a.id);
-        a.anexos = r.acao.anexos;
-        a.historico = r.acao.historico;
-        atualizarNaLista(r.acao);
-        if (r.grandes.length) avisar(`Maiores que 50 MB, não anexados: ${r.grandes.join(', ')}`, true);
-        else if ((r.acao.anexos || []).length !== lista.length) { avisar('Arquivos anexados.'); Vida.som('salvo'); }
-        desenharAnexos(); resumo();
-      } catch (err) { avisar(err.message, true); } finally { if (btn.isConnected) { btn.disabled = false; btn.classList.remove('carregando'); } }
-    };
-    $$('[data-abrir-anexo]', caixa).forEach((b) => b.addEventListener('click', () => chamar('abrirAnexo', a.id, b.dataset.abrirAnexo).catch((err) => avisar(err.message, true))));
-    $$('[data-tirar-anexo]', caixa).forEach((b) => b.addEventListener('click', async () => {
-      const x = lista.find((y) => y.id === b.dataset.tirarAnexo);
-      if (!(await confirmar(`Remover “${esc(x.nome)}”?`, 'O anexo sai da ação. Fica registrado no histórico.', 'Remover', true))) return;
-      try {
-        const r = await chamar('removerAnexo', a.id, x.id);
-        a.anexos = r.anexos; a.historico = r.historico;
-        atualizarNaLista(r);
-        avisar('Anexo removido.');
-        desenharAnexos(); resumo();
-      } catch (err) { avisar(err.message, true); }
-    }));
+    Anexos.montar(caixa, { tipo: 'acao', id: a.id, anexos: a.anexos || [], nome: 'ação' }, (reg) => {
+      a.anexos = reg.anexos; a.historico = reg.historico;
+      atualizarNaLista(reg);
+      $('#ac-n-anexos').textContent = (a.anexos || []).length || '';
+      resumo();
+    });
   };
   // anexos são gravados na hora: atualiza a cópia da lista sem mexer no que está sendo editado
   const atualizarNaLista = (salva) => {
