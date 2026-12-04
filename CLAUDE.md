@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.16**.
+- Versão atual: **1.4.17**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -213,6 +213,17 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   importar) transforma o texto em culturas da lista, com nota no histórico;
   backup "antes-culturas-na-lista". Planilha com "x" em Outras vira a cultura
   "Outras".
+- 1.4.17: tirado o link "editar lista" ao lado de "Culturas envolvidas" na
+  ficha da denúncia (a lista se mantém só na tela Cadastros).
+  **Envios anteriores fora da linha do tempo**: os blocos antigos
+  (d.orgaos/d.parceiros) saíram da linha do tempo e das abas dela; ficam
+  numa aba própria da ficha ("Ficha" | "Envios anteriores n", `abasFicha`/
+  `secaoEnviosAnteriores`/`ligarAbasFicha` em acoes.js), só leitura, todos
+  os campos. Os dados continuam no banco e na exportação: a pessoa ainda vai
+  decidir o destino deles. Lista, filtro "Encaminhada a" e Painel por órgão
+  passam a usar só os órgãos/parceiros das ações (`nomesOrgaos`/
+  `nomesParceiros`). A busca de texto e o "sem retorno" do Painel ainda leem
+  os blocos.
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no

@@ -60,10 +60,11 @@ function municipiosDe(d) {
 const municipioPadronizado = (d) => !!(d.denunciado.municipios && d.denunciado.municipios.length);
 const parceirosDe = (d) => (Array.isArray(d.parceiros) ? d.parceiros : []);
 const orgaosDe = (d) => (Array.isArray(d.orgaos) ? d.orgaos : []);
-// órgãos/parceiros a que a denúncia foi encaminhada: envios antigos (blocos) + ações em que ela está
+// órgãos/parceiros a que a denúncia foi encaminhada: os das ações em que ela está
+// (os envios anteriores ficam guardados e aparecem só na aba "Envios anteriores" da ficha)
 const acoesDe = (d) => (typeof acoes !== 'undefined' && d.id ? acoes.filter((a) => (a.denuncias || []).includes(d.id)) : []);
-const nomesOrgaos = (d) => [...new Set([...orgaosDe(d).map((x) => x.orgao), ...acoesDe(d).flatMap((a) => a.orgaos || [])].filter(Boolean))];
-const nomesParceiros = (d) => [...new Set([...parceirosDe(d).map((x) => x.parceiro), ...acoesDe(d).flatMap((a) => a.parceiros || [])].filter(Boolean))];
+const nomesOrgaos = (d) => [...new Set(acoesDe(d).flatMap((a) => a.orgaos || []).filter(Boolean))];
+const nomesParceiros = (d) => [...new Set(acoesDe(d).flatMap((a) => a.parceiros || []).filter(Boolean))];
 function dataEnvio(d) {
   return [...orgaosDe(d), ...parceirosDe(d)].map((x) => primeiraData(x.datasEnvio)).find(Boolean) || '';
 }
@@ -1125,6 +1126,7 @@ function telaFicha(p, existente) {
   <div class="conteudo">
   <div class="ficha">
     <div class="ficha-col" id="form-ficha">
+      ${nova ? '' : abasFicha(d)}
       ${d.conferir || d.status === 'A CLASSIFICAR' ? `<div class="aviso-conferir">${ICONE.alerta}<div>Veio da planilha ${d.status === 'A CLASSIFICAR' ? 'sem cor de situação' : 'com cor fora da legenda'}. Confira a situação e salve.</div></div>` : ''}
       <section class="cartao ficha-topo">
         <div><div class="campo"><span>Protocolo</span></div><div class="prot-grande">${esc(d.protocolo)}</div></div>
@@ -1141,7 +1143,7 @@ function telaFicha(p, existente) {
         ${campo('Código do denunciante', 'codigoDenunciante', { ph: '6 - V' })}
         ${campo('Vínculo com denúncias anteriores', 'vinculos', { classe: 'ocupa2', ph: '032/20 | 040/20', ajuda: 'Protocolos de denúncias anteriores ligadas a esta, separados por | (ex.: 032/20 | 040/20). Ao lado aparece um botão para abrir cada uma.' })}
         <div class="campo" id="vinculos-links" style="justify-content:flex-end"></div>
-        <div class="campo ocupa-tudo"><span>Culturas envolvidas${ehAdmin() ? ' <a href="#" class="ir-cadastros link-lista" title="Acrescentar culturas à lista">editar lista</a>' : ''}</span><div class="alternavel">
+        <div class="campo ocupa-tudo"><span>Culturas envolvidas</span><div class="alternavel">
           ${M.CULTURAS.filter((c) => c.ativo !== false || d.culturas[c.id]).map((c) => `<label><input type="checkbox" data-c="culturas.${esc(c.id)}" ${d.culturas[c.id] ? 'checked' : ''}>${esc(c.nome)}</label>`).join('')}
         </div></div>
         ${campo('Espécie / cultivar / preço por kg', 'cultivar', { classe: 'ocupa2' })}
@@ -1170,6 +1172,7 @@ function telaFicha(p, existente) {
       <section class="cartao"><h3>4 · Anexos <small id="n-anexos-den">${(d.anexos || []).length || ''}</small></h3><div class="corpo"><div id="anexos-den">${nova ? '<div class="vazio pequeno">Disponível depois de salvar a denúncia.</div>' : ''}</div>${nova ? '' : anexosDasAcoesDenuncia(d)}</div></section>
 
       ${nova ? '' : secaoLinhaTempoDenuncia(d)}
+      ${nova ? '' : secaoEnviosAnteriores(d)}
 
       <div class="barra-salvar">
         <button class="btn primario" id="btn-salvar">${ICONE.salvar}Salvar (Ctrl+S)</button>
@@ -1390,7 +1393,7 @@ function telaFicha(p, existente) {
   desenharMunicipios();
 
   atualizarLaterais();
-  if (!nova) ligarCartaoAcoes(d);
+  if (!nova) { ligarCartaoAcoes(d); ligarAbasFicha(); }
   if (nova) $('[data-c="formaRecebimento"]').focus();
 }
 let telaAnteriorAFicha = 'lista';

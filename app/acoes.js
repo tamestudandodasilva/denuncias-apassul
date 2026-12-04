@@ -714,25 +714,7 @@ function anexosDasAcoesDenuncia(d) {
 // miniatura que acabou de ficar pronta (feita pela grade de anexos)
 document.addEventListener('anexo-miniatura', (ev) => $$(`[data-tira-anexo="${ev.detail.id}"]`).forEach((b) => pintarTirinha(b, ev.detail.img)));
 
-// Envios registrados na ficha antes das ações (antigas seções de órgãos e parceiros,
-// muitas vindas da planilha): viram itens da linha do tempo. Os dados ficam guardados.
-function enviosAntigos(d) {
-  const iso = (t) => { const m = String(t || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : ''; };
-  const itens = [];
-  for (const [lista, chave, ao] of [['orgaos', 'orgao', 'ao órgão'], ['parceiros', 'parceiro', 'ao parceiro']]) {
-    for (const x of (Array.isArray(d[lista]) ? d[lista] : [])) {
-      const nome = x[chave] || '(sem nome)';
-      const datas = String(x.datasEnvio || '').match(/\d{1,2}\/\d{1,2}\/\d{4}/g) || [];
-      const envio = [x.protocolo ? `Protocolo ${x.protocolo}` : '', datas.length > 1 || (x.datasEnvio && !datas.length) ? `Envios: ${x.datasEnvio}` : '', x.observacao].filter(Boolean).join('\n');
-      const retorno = [x.resumo, x.retorno, x.volume ? `Volume apreendido: ${x.volume}` : ''].filter(Boolean).join('\n');
-      if (envio || datas.length || !retorno) itens.push({ data: iso(x.datasEnvio), quem: nome, titulo: `Enviada ${ao}`, texto: envio, situacao: retorno || x.dataRetorno ? '' : x.situacao });
-      if (retorno || x.dataRetorno) itens.push({ data: x.dataRetorno || '', quem: nome, titulo: 'Retorno', texto: retorno, situacao: x.situacao });
-    }
-  }
-  return itens;
-}
-
-// Abas da linha do tempo: "Todas" (conjunta, por data), uma por ação e "Envios anteriores"
+// Abas da linha do tempo: "Todas" (conjunta, por data) e uma por ação
 function abasLinhaTempo(d, lista, itens) {
   const conta = (g) => itens.filter((x) => (x.v ? 'envios' : x.a.id) === g).length;
   const abas = [
@@ -766,13 +748,44 @@ function ligarAbasLinhaTempo() {
   mostrar($(`.aba-lt[data-aba="${CSS.escape(ultima)}"]`, caixa) ? ultima : (ultima !== 'todas' && ultima !== 'envios' && primeiraAcao) || 'todas');
 }
 
-// Linha do tempo da denúncia: as etapas de todas as ações em que ela foi marcada + envios anteriores
+// Aba "Envios anteriores" da ficha: os blocos antigos, só para consulta
+const CAMPOS_ENVIO = [['protocolo', 'Protocolo'], ['datasEnvio', 'Data(s) de envio'], ['situacao', 'Situação'], ['dataRetorno', 'Data do retorno'], ['resumo', 'Resumo do retorno'], ['retorno', 'Retorno'], ['volume', 'Volume apreendido'], ['observacao', 'Observação']];
+const blocosAntigos = (d) => [['orgaos', 'orgao', 'Órgão'], ['parceiros', 'parceiro', 'Parceiro']]
+  .flatMap(([lista, chave, rotulo]) => (Array.isArray(d[lista]) ? d[lista] : []).map((x) => ({ x, nome: x[chave] || '(sem nome)', rotulo })));
+function abasFicha(d) {
+  const n = blocosAntigos(d).length;
+  if (!n) return '';
+  return `<div class="abas-ficha"><button type="button" class="aba-ficha ativa" data-aba-ficha="ficha">Ficha</button><button type="button" class="aba-ficha" data-aba-ficha="envios">Envios anteriores <small>${n}</small></button></div>`;
+}
+function secaoEnviosAnteriores(d) {
+  const bs = blocosAntigos(d);
+  if (!bs.length) return '';
+  const valor = (k, v) => (k === 'dataRetorno' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? dataBR(v) : v);
+  return `<section class="cartao" id="sec-envios"><h3>Envios anteriores <small>${bs.length}</small></h3><div class="corpo">
+    <p class="fraco" style="margin:0 0 12px">Registrados antes das ações (muitos vindos da planilha). Só para consulta.</p>
+    <div class="envios-antigos">${bs.map(({ x, nome, rotulo }) => {
+      const campos = CAMPOS_ENVIO.filter(([k]) => String(x[k] || '').trim());
+      return `<div class="envio-antigo"><div class="envio-cabeca"><span class="fraco">${rotulo}</span> <b>${esc(nome)}</b></div>
+        ${campos.length ? `<dl class="grade g3">${campos.map(([k, r]) => `<div class="${k === 'retorno' || k === 'observacao' ? 'ocupa-tudo' : ''}"><dt>${r}</dt><dd class="quebra">${esc(valor(k, String(x[k]).trim()))}</dd></div>`).join('')}</dl>` : '<div class="fraco">Sem dados além do nome.</div>'}
+      </div>`;
+    }).join('')}</div>
+  </div></section>`;
+}
+function ligarAbasFicha() {
+  const form = $('#form-ficha');
+  $$('.aba-ficha', form).forEach((b) => b.addEventListener('click', () => {
+    $$('.aba-ficha', form).forEach((x) => x.classList.toggle('ativa', x === b));
+    form.classList.toggle('vendo-envios', b.dataset.abaFicha === 'envios');
+    window.scrollTo(0, 0); $('.conteudo')?.scrollTo?.(0, 0);
+  }));
+}
+
+// Linha do tempo da denúncia: as etapas de todas as ações em que ela foi marcada
 function secaoLinhaTempoDenuncia(d) {
   if (!d.id) return '';
   const lista = acoesDaDenuncia(d.id);
-  const envios = enviosAntigos(d).map((v) => ({ v, data: v.data }));
-  if (!lista.length && !envios.length) return '';
-  const itens = [...lista.flatMap((a) => (a.etapas || []).filter((e) => (e.denuncias || []).includes(d.id)).map((e) => ({ a, e, data: e.data }))), ...envios]
+  if (!lista.length) return '';
+  const itens = lista.flatMap((a) => (a.etapas || []).filter((e) => (e.denuncias || []).includes(d.id)).map((e) => ({ a, e, data: e.data })))
     .sort((x, y) => (x.data || '9999').localeCompare(y.data || '9999'));
   const item = (x, i) => (x.v ? `<li style="--i:${Math.min(i, 12)}" class="lt-envio" data-grupo="envios">
         <span class="lt-ponto"></span>
@@ -784,7 +797,7 @@ function secaoLinhaTempoDenuncia(d) {
         <div class="lt-texto">${esc(x.e.descricao)}</div>
         ${tirinhaEtapa(x.a, x.e)}
       </li>`);
-  return `<section class="cartao"><h3>${lista.length ? 'Linha do tempo das ações' : 'Linha do tempo'} <small>${itens.length || ''}</small></h3><div class="corpo">
+  return `<section class="cartao"><h3>Linha do tempo das ações <small>${itens.length || ''}</small></h3><div class="corpo">
     ${abasLinhaTempo(d, lista, itens)}
     ${itens.length ? `<ol class="linha-tempo">${itens.map(item).join('')}</ol>` : '<div class="vazio pequeno">As ações ainda não registraram etapas com esta denúncia.</div>'}
   </div></section>`;

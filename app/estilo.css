@@ -1155,3 +1155,19 @@ details.acao-sugestoes { display: block; }
 .anexos-acoes-titulo { font-size: 12.5px; font-weight: 600; color: var(--texto-3); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 10px; }
 .anexos-acoes-titulo small { font-weight: 500; margin-left: 4px; }
 .anexo-sem-mini { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--texto-3); letter-spacing: .05em; }
+
+/* v1.4.17: envios anteriores numa aba própria da ficha */
+.abas-ficha { display: flex; gap: 4px; border-bottom: 1px solid var(--borda); margin-bottom: 2px; }
+.aba-ficha { border: 0; background: none; padding: 9px 16px; font: inherit; font-weight: 600; color: var(--texto-3); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.aba-ficha:hover { color: var(--texto); }
+.aba-ficha.ativa { color: var(--marca-escura); border-bottom-color: var(--marca); }
+.aba-ficha small { font-weight: 500; margin-left: 3px; }
+#sec-envios { display: none; }
+#form-ficha.vendo-envios > :not(.abas-ficha):not(#sec-envios) { display: none; }
+#form-ficha.vendo-envios > #sec-envios { display: block; }
+.envios-antigos { display: grid; gap: 12px; }
+.envio-antigo { border: 1px solid var(--borda); border-radius: 10px; padding: 12px 14px; }
+.envio-cabeca { margin-bottom: 8px; }
+.envio-antigo dl { margin: 0; gap: 8px 16px; }
+.envio-antigo dt { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--texto-3); }
+.envio-antigo dd { margin: 2px 0 0; }
