@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.17**.
+- Versão atual: **1.4.18**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -224,6 +224,21 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   passam a usar só os órgãos/parceiros das ações (`nomesOrgaos`/
   `nomesParceiros`). A busca de texto e o "sem retorno" do Painel ainda leem
   os blocos.
+- 1.4.18: **Denunciantes (lista sigilosa)**. `banco.denunciantes` =
+  [{id, codigo (número), empresa, nomes[], observacao}], dentro do banco
+  criptografado. Só administrador, e só depois de confirmar a própria senha
+  (`abrirDenunciantes`; vale 15 min parado, renovado a cada uso; fecha ao
+  sair da tela, `fecharDenunciantes`). Cadastros ganhou abas: "Órgãos,
+  parceiros e culturas" | "Denunciantes" (cadeado): tabela com busca,
+  novo/editar/excluir, "Importar planilha…" (`lerDenunciantes` em
+  importador.js: colunas EMPRESA, CÓDIGO, DENUNCIANTE…; com senha do Excel;
+  "Juntar" pelo código ou "Substituir tudo", backup antes). Na ficha, o campo
+  "Código do denunciante" é um botão com cadeado: pede a senha e abre a lista
+  completa (código, empresa, nomes) para escolher; grava só o número (se o
+  valor antigo era "6 - V" e escolher o 6, mantém). Editor vê o cadeado mas
+  não abre. `codigosDenunciantes` só devolve números. A planilha real da
+  APASSUL (00_Código_Denunciantes.xlsx) **nunca** vai para o repositório: a
+  pessoa importa pelo programa, no computador dela.
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no

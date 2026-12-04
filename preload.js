@@ -28,6 +28,15 @@ contextBridge.exposeInMainWorld('api', {
   aplicarLote: chamar('aplicarLote'),
   lerPadronizacao: chamar('lerPadronizacao'),
   ignorarPadronizacao: chamar('ignorarPadronizacao'),
+  // denunciantes (lista protegida)
+  abrirDenunciantes: chamar('abrirDenunciantes'),
+  listarDenunciantes: chamar('listarDenunciantes'),
+  fecharDenunciantes: chamar('fecharDenunciantes'),
+  codigosDenunciantes: chamar('codigosDenunciantes'),
+  salvarDenunciante: chamar('salvarDenunciante'),
+  excluirDenunciante: chamar('excluirDenunciante'),
+  importarDenunciantes: chamar('importarDenunciantes'),
+  escolherPlanilhaDenunciantes: chamar('escolherPlanilhaDenunciantes'),
   // ações de combate
   listarAcoes: chamar('listarAcoes'),
   salvarAcao: chamar('salvarAcao'),

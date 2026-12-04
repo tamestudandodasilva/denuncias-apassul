@@ -1171,3 +1171,23 @@ details.acao-sugestoes { display: block; }
 .envio-antigo dl { margin: 0; gap: 8px 16px; }
 .envio-antigo dt { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--texto-3); }
 .envio-antigo dd { margin: 2px 0 0; }
+
+/* v1.4.18: aba protegida dos denunciantes em Cadastros */
+.abas-cad { margin-bottom: 16px; }
+.abas-cad .aba-ficha { display: inline-flex; align-items: center; gap: 6px; }
+.abas-cad .icone { width: 15px; height: 15px; }
+.den-barra { margin-bottom: 14px; flex-wrap: wrap; gap: 8px; }
+.den-barra #den-busca { max-width: 320px; }
+.tabela-den td { vertical-align: top; }
+.tabela-den td:first-child { width: 80px; }
+.den-escolher { display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer; width: 100%; }
+.den-escolher .icone { width: 15px; height: 15px; color: var(--texto-3); flex: none; }
+.den-escolher:hover .icone { color: var(--marca); }
+.cadeado-grande { display: grid; place-items: center; margin: 4px 0 12px; }
+.cadeado-grande .icone { width: 44px; height: 44px; color: var(--marca); }
+.den-esc-lista { margin-top: 10px; max-height: 52vh; overflow: auto; display: grid; gap: 4px; }
+.den-esc { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: start; text-align: left; border: 1px solid var(--borda); background: #fff; border-radius: 8px; padding: 8px 12px; font: inherit; cursor: pointer; }
+.den-esc:hover { border-color: var(--marca); background: var(--marca-clara); }
+.den-esc.atual { border-color: var(--marca); box-shadow: 0 0 0 1px var(--marca) inset; }
+.den-esc small { display: block; color: var(--texto-3); margin-top: 2px; }
+.den-esc[hidden] { display: none; }

@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { Armazenamento, normalizarLogin } = require('./armazenamento.js');
-const { importarPlanilha } = require('./importador.js');
+const { importarPlanilha, lerDenunciantes } = require('./importador.js');
 const { exportarExcel } = require('./exportador.js');
 const Atualizador = require('./atualizador.js');
 const Modelo = require('./app/modelo.js');
@@ -1254,6 +1254,95 @@ ipcMain.handle('escolherPlanilha', resposta(async () => {
   exigirAdmin();
   const r = await dialog.showOpenDialog(janela, {
     title: 'Escolha a planilha de denúncias',
+    filters: [{ name: 'Planilhas Excel', extensions: ['xlsx', 'xlsm'] }],
+    properties: ['openFile'],
+  });
+  return r.canceled ? null : r.filePaths[0];
+}));
+
+// ---------- Denunciantes (lista protegida: só administrador, com a senha de novo) ----------
+// banco.denunciantes = [{ id, codigo, empresa, nomes: [], observacao, ... }]
+const DENUNCIANTES_ABERTO_MS = 15 * 60 * 1000;
+const listaDenunciantes = () => { if (!Array.isArray(banco.banco.denunciantes)) banco.banco.denunciantes = []; return banco.banco.denunciantes; };
+function exigirDenunciantes() {
+  exigirAdmin();
+  if (!(sessao.denunciantesAte > Date.now())) throw Object.assign(new Error('A lista de denunciantes foi fechada. Confirme a sua senha para abrir de novo.'), { codigo: 'PROTEGIDO' });
+  sessao.denunciantesAte = Date.now() + DENUNCIANTES_ABERTO_MS;
+}
+const ordenarDenunciantes = () => listaDenunciantes().sort((a, b) => a.codigo - b.codigo);
+
+ipcMain.handle('abrirDenunciantes', resposta((senha) => {
+  exigirAdmin();
+  esperarSeErrouMuito();
+  try {
+    if (!banco.confereSenha(sessao.login, String(senha || ''))) throw Object.assign(new Error('Senha incorreta.'), { codigo: 'SENHA' });
+  } catch (err) { contarFalha(err); }
+  sessao.denunciantesAte = Date.now() + DENUNCIANTES_ABERTO_MS;
+  return ordenarDenunciantes();
+}));
+ipcMain.handle('listarDenunciantes', resposta(() => { exigirDenunciantes(); return ordenarDenunciantes(); }));
+ipcMain.handle('fecharDenunciantes', resposta(() => { if (sessao) sessao.denunciantesAte = 0; return true; }));
+// só os números (para escolher na ficha); não diz de quem é
+ipcMain.handle('codigosDenunciantes', resposta(() => { exigirAberto(); return listaDenunciantes().map((x) => x.codigo).sort((a, b) => a - b); }));
+
+ipcMain.handle('salvarDenunciante', resposta((item) => {
+  exigirDenunciantes();
+  const lista = listaDenunciantes();
+  const codigo = parseInt(item && item.codigo, 10);
+  if (!Number.isFinite(codigo) || codigo < 1 || codigo > 999999) throw new Error('Informe o código (número).');
+  if (lista.some((x) => x.codigo === codigo && x.id !== item.id)) throw new Error(`O código ${codigo} já existe.`);
+  const empresa = String(item.empresa || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const nomes = (Array.isArray(item.nomes) ? item.nomes : []).map((x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 120)).filter(Boolean).slice(0, 20);
+  if (!empresa && !nomes.length) throw new Error('Informe a empresa ou o denunciante.');
+  const agora = new Date().toISOString();
+  let reg = item.id && lista.find((x) => x.id === item.id);
+  if (item.id && !reg) throw new Error('Não encontrado.');
+  if (!reg) { reg = { id: 'dn-' + crypto.randomBytes(5).toString('hex'), criadoEm: agora, criadoPor: quem() }; lista.push(reg); }
+  Object.assign(reg, { codigo, empresa, nomes, observacao: String(item.observacao || '').trim().slice(0, 2000), alteradoEm: agora, alteradoPor: quem() });
+  banco.gravar();
+  return ordenarDenunciantes();
+}));
+
+ipcMain.handle('excluirDenunciante', resposta((id) => {
+  exigirDenunciantes();
+  const lista = listaDenunciantes();
+  const i = lista.findIndex((x) => x.id === id);
+  if (i < 0) throw new Error('Não encontrado.');
+  banco.backup('antes-excluir-denunciante');
+  lista.splice(i, 1);
+  banco.gravar();
+  return ordenarDenunciantes();
+}));
+
+// modo: 'previa' | 'juntar' (atualiza pelo código e acrescenta os novos) | 'substituir'
+ipcMain.handle('importarDenunciantes', resposta(async (arquivo, senha, modo) => {
+  exigirDenunciantes();
+  const { denunciantes, resumo } = await lerDenunciantes(fs.readFileSync(arquivo), senha);
+  const lista = listaDenunciantes();
+  resumo.novos = denunciantes.filter((x) => !lista.some((y) => y.codigo === x.codigo)).length;
+  resumo.existentes = denunciantes.length - resumo.novos;
+  if (modo === 'previa') return { resumo };
+  if (lista.length) banco.backup('antes-importar-denunciantes');
+  const agora = new Date().toISOString();
+  const novo = (x) => ({ id: 'dn-' + crypto.randomBytes(5).toString('hex'), ...x, observacao: '', criadoEm: agora, criadoPor: quem(), alteradoEm: agora, alteradoPor: quem() });
+  if (modo === 'substituir') banco.banco.denunciantes = denunciantes.map(novo);
+  else {
+    for (const x of denunciantes) {
+      const reg = lista.find((y) => y.codigo === x.codigo);
+      if (!reg) { lista.push(novo(x)); continue; }
+      reg.empresa = x.empresa || reg.empresa;
+      reg.nomes = [...new Set([...(reg.nomes || []), ...x.nomes])];
+      reg.alteradoEm = agora; reg.alteradoPor = quem();
+    }
+  }
+  banco.gravar();
+  return { resumo, lista: ordenarDenunciantes() };
+}));
+
+ipcMain.handle('escolherPlanilhaDenunciantes', resposta(async () => {
+  exigirDenunciantes();
+  const r = await dialog.showOpenDialog(janela, {
+    title: 'Escolha a planilha de códigos dos denunciantes',
     filters: [{ name: 'Planilhas Excel', extensions: ['xlsx', 'xlsm'] }],
     properties: ['openFile'],
   });

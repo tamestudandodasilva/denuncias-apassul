@@ -296,4 +296,43 @@ async function importarPlanilha(buffer, senha) {
   return { denuncias, resumo };
 }
 
-module.exports = { importarPlanilha };
+// Planilha "Código Denunciantes": EMPRESA | CÓDIGO | DENUNCIANTE (uma ou mais colunas).
+// Retorna { denunciantes: [{ codigo, empresa, nomes }], resumo }.
+async function lerDenunciantes(buffer, senha) {
+  const wb = await lerPlanilha(buffer, senha);
+  const chave = (v) => texto(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  for (const ws of wb.worksheets) {
+    for (let h = 1; h <= Math.min(10, ws.rowCount); h++) {
+      const cab = ws.getRow(h);
+      const cols = { empresa: 0, codigo: 0, nomes: [] };
+      for (let c = 1; c <= ws.columnCount; c++) {
+        const k = chave(cab.getCell(c).value);
+        if (!cols.codigo && /^COD/.test(k)) cols.codigo = c;
+        else if (!cols.empresa && /^EMPRESA/.test(k)) cols.empresa = c;
+        else if (/^DENUNCIANTE/.test(k)) cols.nomes.push(c);
+      }
+      if (!cols.codigo || !cols.empresa) continue;
+      const denunciantes = [];
+      const resumo = { total: 0, semCodigo: 0, repetidos: [], comNome: 0, colunasDenunciante: cols.nomes.length };
+      const vistos = new Set();
+      for (let r = h + 1; r <= ws.rowCount; r++) {
+        const row = ws.getRow(r);
+        const empresa = texto(row.getCell(cols.empresa).value).replace(/\s+/g, ' ');
+        const nomes = cols.nomes.map((c) => texto(row.getCell(c).value).replace(/\s+/g, ' ')).filter(Boolean);
+        const cod = texto(row.getCell(cols.codigo).value);
+        if (!empresa && !nomes.length && !cod) continue;
+        const codigo = /^\d+$/.test(cod) ? parseInt(cod, 10) : NaN;
+        if (!Number.isFinite(codigo)) { resumo.semCodigo++; continue; }
+        if (vistos.has(codigo)) { resumo.repetidos.push(codigo); continue; }
+        vistos.add(codigo);
+        denunciantes.push({ codigo, empresa, nomes });
+        if (nomes.length) resumo.comNome++;
+      }
+      resumo.total = denunciantes.length;
+      return { denunciantes, resumo };
+    }
+  }
+  throw new Error('Não encontrei as colunas EMPRESA e CÓDIGO nesta planilha.');
+}
+
+module.exports = { importarPlanilha, lerDenunciantes };

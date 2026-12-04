@@ -123,6 +123,7 @@ async function carregar() {
   cadastros = await chamar('listarCadastros');
   M.definirCadastros(cadastros);
   padronizacao = await chamar('lerPadronizacao');
+  try { codigosDen = await chamar('codigosDenunciantes'); } catch { codigosDen = []; }
   ligacoesIdx = null;
   $('#nav-total').textContent = denuncias.length;
   atualizarContadorPadronizar();
@@ -216,7 +217,8 @@ function sairDialogo(camada) {
 
 // Diálogo genérico. Campos com atributo name dentro do html são devolvidos em "campos".
 // validar(campos, valor) pode devolver uma mensagem de erro para manter o diálogo aberto.
-function dialogo({ titulo, html, botoes = [{ rotulo: 'OK', valor: true, classe: 'primario' }], entrada, largura, validar }) {
+// aoAbrir(camada, fechar): para diálogos com controles próprios.
+function dialogo({ titulo, html, botoes = [{ rotulo: 'OK', valor: true, classe: 'primario' }], entrada, largura, validar, aoAbrir }) {
   return new Promise((resolve) => {
     const camada = $('#camada-dialogo');
     camada.innerHTML = `<div class="fundo-dialogo"><div class="dialogo" role="dialog" aria-modal="true" ${largura ? `style="width:min(${largura}px,94vw)"` : ''}>
@@ -263,6 +265,7 @@ function dialogo({ titulo, html, botoes = [{ rotulo: 'OK', valor: true, classe: 
     const foco = entrada ? $('#dialogo-entrada') : $$('.dialogo input:not([type=radio]):not([type=checkbox]), .dialogo select', camada)[0];
     if (foco) foco.focus();
     else $('.dialogo .btn.primario, .dialogo .btn.perigo, .dialogo .btn', camada)?.focus();
+    if (aoAbrir) aoAbrir(camada, fechar);
   });
 }
 
@@ -600,6 +603,9 @@ async function ir(tela, param) {
     if (!ok) return;
   }
   if (mapaLeaflet) { mapaLeaflet.remove(); mapaLeaflet = null; }
+  // a lista protegida de denunciantes fecha ao sair da tela (salvar a mesma ficha não conta como sair)
+  const mesmaTela = tela === telaAtual && (tela === 'cadastros' || (tela === 'ficha' && ficha && ficha.d.id === param));
+  if (!mesmaTela) { fecharListaDenunciantes(); if (tela !== 'cadastros') abaCadastros = 'listas'; }
   ficha = null;
   fichaAcao = null;
   telaAtual = tela;
@@ -1140,7 +1146,7 @@ function telaFicha(p, existente) {
         ${campo('Protocolo interno', 'protocolo', { ph: '001/26' })}
         ${campo('Data de recebimento', 'dataRecebimento', { tipo: 'date' })}
         ${campo('Forma de recebimento', 'formaRecebimento', { sugestoes: 'formas' })}
-        ${campo('Código do denunciante', 'codigoDenunciante', { ph: '6 - V' })}
+        <div class="campo"><span>Código do denunciante</span><button type="button" class="entrada den-escolher" id="den-escolher" title="Escolher na lista protegida de denunciantes">${CADEADO}<b>${esc(d.codigoDenunciante || '—')}</b></button><input type="hidden" data-c="codigoDenunciante" value="${esc(d.codigoDenunciante || '')}"></div>
         ${campo('Vínculo com denúncias anteriores', 'vinculos', { classe: 'ocupa2', ph: '032/20 | 040/20', ajuda: 'Protocolos de denúncias anteriores ligadas a esta, separados por | (ex.: 032/20 | 040/20). Ao lado aparece um botão para abrir cada uma.' })}
         <div class="campo" id="vinculos-links" style="justify-content:flex-end"></div>
         <div class="campo ocupa-tudo"><span>Culturas envolvidas</span><div class="alternavel">
@@ -1394,6 +1400,7 @@ function telaFicha(p, existente) {
 
   atualizarLaterais();
   if (!nova) { ligarCartaoAcoes(d); ligarAbasFicha(); }
+  $('#den-escolher').addEventListener('click', () => escolherDenunciante($('#den-escolher'), $('[data-c="codigoDenunciante"]')));
   if (nova) $('[data-c="formaRecebimento"]').focus();
 }
 let telaAnteriorAFicha = 'lista';
@@ -1696,7 +1703,194 @@ const linkSeguro = (url) => {
   return /^https?:\/\//i.test(u) ? u : 'https://' + u;
 };
 
+// ---------- Denunciantes: aba protegida de Cadastros (só administrador, com a senha de novo) ----------
+let denunciantesLista = null; // só na memória enquanto a aba está aberta
+let abaCadastros = 'listas';
+let codigosDen = []; // só os números, para escolher na ficha
+const CADEADO = '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
+function fecharListaDenunciantes() {
+  if (!denunciantesLista) return;
+  denunciantesLista = null;
+  chamar('fecharDenunciantes').catch(() => {});
+}
+const abasCadastros = () => (ehAdmin() ? `<div class="abas-ficha abas-cad">
+  <button type="button" class="aba-ficha ${abaCadastros === 'listas' ? 'ativa' : ''}" data-aba-cad="listas">Órgãos, parceiros e culturas</button>
+  <button type="button" class="aba-ficha ${abaCadastros === 'denunciantes' ? 'ativa' : ''}" data-aba-cad="denunciantes">${CADEADO}Denunciantes</button>
+</div>` : '');
+// Cadeado: pede a senha de quem está usando; com a senha certa, a lista fica aberta (até sair da tela)
+async function destrancarDenunciantes() {
+  if (denunciantesLista) return true;
+  const r = await dialogo({
+    titulo: 'Lista protegida',
+    largura: 420,
+    html: `<div class="cadeado-grande">${CADEADO}</div>
+      <p style="margin-top:0;text-align:center">A lista de denunciantes é sigilosa.<br>Confirme a <b>sua senha</b> de entrada no programa.</p>
+      <label class="campo"><span>Sua senha</span><input name="senha" type="password" class="entrada" autocomplete="off"></label>`,
+    botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: 'Abrir', valor: true, classe: 'primario' }],
+    validar: async (campos) => {
+      try { denunciantesLista = await chamar('abrirDenunciantes', campos.senha); return ''; } catch (err) { return err.message; }
+    },
+  });
+  return !!(r.valor && denunciantesLista);
+}
+function ligarAbasCadastros(p) {
+  $$('[data-aba-cad]', p).forEach((b) => b.addEventListener('click', async () => {
+    if (b.dataset.abaCad === abaCadastros) return;
+    if (b.dataset.abaCad === 'listas') { fecharListaDenunciantes(); abaCadastros = 'listas'; telaCadastros(p); return; }
+    if (!(await destrancarDenunciantes())) return;
+    abaCadastros = 'denunciantes';
+    telaCadastros(p);
+  }));
+}
+// Ficha: clicar no código do denunciante abre o cadeado e, com a senha, a lista para escolher
+async function escolherDenunciante(botao, entrada) {
+  if (!ehAdmin()) {
+    await dialogo({ titulo: 'Lista protegida', largura: 420, html: `<div class="cadeado-grande">${CADEADO}</div><p style="text-align:center;margin:0">Só administradores abrem a lista de denunciantes.</p>` });
+    return;
+  }
+  if (!(await destrancarDenunciantes())) return;
+  let lista = denunciantesLista;
+  try { lista = denunciantesLista = await chamar('listarDenunciantes'); } catch (err) {
+    if (err.codigo !== 'PROTEGIDO') { avisar(err.message, true); return; }
+    denunciantesLista = null;
+    if (!(await destrancarDenunciantes())) return;
+    lista = denunciantesLista;
+  }
+  const atual = numeroCodigo(entrada.value);
+  let escolhido;
+  const r = await dialogo({
+    titulo: 'Escolher o denunciante',
+    largura: 720,
+    html: `<input class="entrada" id="den-esc-busca" placeholder="Buscar por código, empresa ou nome…" autocomplete="off" data-enter-proprio>
+      <div class="den-esc-lista">
+        <button type="button" class="den-esc" data-cod=""><span class="mono">—</span><span class="fraco">Sem código</span></button>
+        ${lista.map((x) => `<button type="button" class="den-esc ${x.codigo === atual ? 'atual' : ''}" data-cod="${x.codigo}" data-busca="${esc(norm([x.codigo, x.empresa, ...(x.nomes || [])].join(' ')))}">
+          <span class="mono"><b>${x.codigo}</b></span><span><b>${esc(x.empresa || '—')}</b>${(x.nomes || []).length ? `<small>${(x.nomes || []).map(esc).join(' · ')}</small>` : ''}</span></button>`).join('')}
+      </div>
+      ${lista.length ? '' : '<div class="vazio pequeno">A lista está vazia. Importe a planilha em Cadastros → Denunciantes.</div>'}`,
+    botoes: [{ rotulo: 'Cancelar', valor: null }],
+    aoAbrir: (el, fechar) => {
+      const busca = $('#den-esc-busca', el);
+      busca.focus();
+      busca.addEventListener('input', () => { const q = norm(busca.value.trim()); $$('.den-esc[data-busca]', el).forEach((b) => { b.hidden = q && !b.dataset.busca.includes(q); }); });
+      $$('.den-esc', el).forEach((b) => b.addEventListener('click', () => { escolhido = b.dataset.cod; fechar(null); }));
+      $('.den-esc.atual', el)?.scrollIntoView({ block: 'center' });
+    },
+  });
+  if (escolhido === undefined) return;
+  // código antigo com complemento ("6 - V"): mantém se for o mesmo número
+  const novo = escolhido && atual === parseInt(escolhido, 10) ? entrada.value : escolhido;
+  entrada.value = novo;
+  entrada.dispatchEvent(new Event('input', { bubbles: true }));
+  $('b', botao).textContent = novo || '—';
+}
+const numeroCodigo = (t) => { const m = String(t || '').match(/^\s*(\d+)/); return m ? parseInt(m[1], 10) : null; };
+const usosDenunciante = (cod) => denuncias.filter((d) => numeroCodigo(d.codigoDenunciante) === cod).length;
+// a lista foi fechada no programa (tempo esgotado): volta para as outras listas
+function listaFechou(p, err) {
+  if (err.codigo !== 'PROTEGIDO') return false;
+  denunciantesLista = null; abaCadastros = 'listas';
+  avisar(err.message, true);
+  telaCadastros(p);
+  return true;
+}
+function telaDenunciantes(p) {
+  const lista = denunciantesLista;
+  p.innerHTML = cabecalho('Cadastros' + ajuda('Lista sigilosa: só administradores abrem, com a própria senha. Fecha sozinha ao sair desta tela ou depois de 15 minutos parada.'), '') + `
+  <div class="conteudo">${abasCadastros()}
+    <section class="cartao"><h3>Denunciantes <small>${lista.length}</small></h3><div class="corpo">
+      <div class="linha-botoes den-barra">
+        <input class="entrada" id="den-busca" placeholder="Buscar por código, empresa ou nome…" autocomplete="off">
+        <button class="btn primario" id="den-novo">${ICONE.mais}Novo denunciante</button>
+        <button class="btn" id="den-importar">Importar planilha…</button>
+        <button class="btn" id="den-fechar" style="margin-left:auto">${CADEADO}Fechar a lista</button>
+      </div>
+      ${lista.length ? `<table class="tabela tabela-den"><thead><tr><th>Código</th><th>Empresa</th><th>Denunciante(s)</th><th title="Denúncias com este código">Denúncias</th><th></th></tr></thead><tbody>
+        ${lista.map((x) => `<tr data-id="${esc(x.id)}" data-busca="${esc(norm([x.codigo, x.empresa, ...(x.nomes || []), x.observacao].join(' ')))}">
+          <td class="mono"><b>${x.codigo}</b></td>
+          <td>${esc(x.empresa || '—')}${x.observacao ? `<div class="fraco quebra">${esc(x.observacao)}</div>` : ''}</td>
+          <td>${(x.nomes || []).map(esc).join('<br>') || '<span class="fraco">—</span>'}</td>
+          <td>${usosDenunciante(x.codigo) || ''}</td>
+          <td class="acoes-linha"><button class="btn pequeno den-editar">Editar</button><button class="btn pequeno perigo den-excluir">Excluir</button></td>
+        </tr>`).join('')}
+      </tbody></table>` : '<div class="vazio">Nenhum denunciante cadastrado. Use “Importar planilha…” para trazer a lista de códigos.</div>'}
+    </div></section>
+  </div>`;
+  ligarAbasCadastros(p);
+  const busca = $('#den-busca');
+  busca.addEventListener('input', () => { const q = norm(busca.value.trim()); $$('.tabela-den tbody tr', p).forEach((tr) => { tr.hidden = q && !tr.dataset.busca.includes(q); }); });
+  const depois = (l, msg) => { denunciantesLista = l; codigosDen = l.map((x) => x.codigo); avisar(msg); telaCadastros(p); };
+  const achar = (b) => lista.find((x) => x.id === b.closest('tr').dataset.id);
+  $('#den-fechar').addEventListener('click', () => { fecharListaDenunciantes(); abaCadastros = 'listas'; telaCadastros(p); });
+  $('#den-novo').addEventListener('click', () => editarDenunciante(null, depois, p));
+  $$('.den-editar', p).forEach((b) => b.addEventListener('click', () => editarDenunciante(achar(b), depois, p)));
+  $$('.den-excluir', p).forEach((b) => b.addEventListener('click', async () => {
+    const x = achar(b);
+    const n = usosDenunciante(x.codigo);
+    if (!(await confirmar(`Excluir o código ${x.codigo}?`, n ? `${n} denúncia(s) usam este código; elas continuam com o número, mas ele deixa de ter a quem se referir.` : 'Os dados deste denunciante serão apagados (com cópia de segurança antes).', 'Excluir', true))) return;
+    try { depois(await chamar('excluirDenunciante', x.id), `Código ${x.codigo} excluído.`); } catch (err) { if (!listaFechou(p, err)) avisar(err.message, true); }
+  }));
+  $('#den-importar').addEventListener('click', () => importarDenunciantes(p, depois));
+}
+async function editarDenunciante(item, depois, p) {
+  const x = item || { codigo: Math.max(0, ...denunciantesLista.map((y) => y.codigo)) + 1, empresa: '', nomes: [], observacao: '' };
+  let salvo = null;
+  const r = await dialogo({
+    titulo: item ? `Código ${item.codigo}` : 'Novo denunciante',
+    largura: 560,
+    html: `<div class="grade g2">
+      <label class="campo"><span>Código</span><input name="codigo" class="entrada" inputmode="numeric" value="${esc(x.codigo)}"></label>
+      <label class="campo"><span>Empresa</span><input name="empresa" class="entrada" maxlength="200" value="${esc(x.empresa)}"></label>
+      <label class="campo ocupa2"><span>Denunciante(s) — um por linha</span><textarea name="nomes" rows="3" class="entrada" data-enter-proprio>${esc((x.nomes || []).join('\n'))}</textarea></label>
+      <label class="campo ocupa2"><span>Observação</span><textarea name="observacao" rows="2" class="entrada" data-enter-proprio>${esc(x.observacao || '')}</textarea></label>
+    </div>`,
+    botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: item ? 'Salvar' : 'Cadastrar', valor: true, classe: 'primario' }],
+    validar: async (c) => {
+      try { salvo = await chamar('salvarDenunciante', { id: item ? item.id : '', codigo: c.codigo, empresa: c.empresa, nomes: String(c.nomes || '').split('\n'), observacao: c.observacao }); return ''; } catch (err) { return err.message; }
+    },
+  });
+  if (r.valor && salvo) depois(salvo, item ? 'Denunciante atualizado.' : 'Denunciante cadastrado.');
+}
+async function importarDenunciantes(p, depois) {
+  try {
+    const arquivo = await chamar('escolherPlanilhaDenunciantes');
+    if (!arquivo) return;
+    let senha = '';
+    let previa;
+    for (;;) {
+      try { previa = await aguarde('Lendo a planilha…', () => chamar('importarDenunciantes', arquivo, senha, 'previa')); break; } catch (err) {
+        if (err.codigo !== 'SENHA') throw err;
+        const r = await dialogo({
+          titulo: 'Planilha protegida', html: senha ? '<span style="color:var(--perigo)">Senha incorreta.</span> Tente de novo.' : 'Esta planilha tem senha. Digite a senha do Excel para ler os dados.',
+          entrada: { tipo: 'password', dica: 'Senha da planilha' },
+          botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: 'Abrir', valor: true, classe: 'primario' }],
+        });
+        if (!r.valor) return;
+        senha = r.texto;
+      }
+    }
+    const rs = previa.resumo;
+    const tem = denunciantesLista.length;
+    const botoes = [{ rotulo: 'Cancelar', valor: null }];
+    if (tem) botoes.push({ rotulo: 'Juntar', valor: 'juntar', classe: 'primario' }, { rotulo: 'Substituir tudo', valor: 'substituir', classe: 'perigo' });
+    else botoes.push({ rotulo: 'Importar', valor: 'substituir', classe: 'primario' });
+    const r = await dialogo({
+      titulo: `Encontrados ${rs.total} códigos`,
+      html: `<p style="margin-top:0">${rs.comNome} com nome de denunciante.${rs.semCodigo ? ` ${rs.semCodigo} linha(s) sem código foram ignoradas.` : ''}${rs.repetidos.length ? ` Códigos repetidos ignorados: ${esc(rs.repetidos.join(', '))}.` : ''}</p>
+        ${tem ? `<p><b>Já existem ${tem} códigos.</b> “Juntar” atualiza a empresa e acrescenta nomes pelo código (${rs.existentes} já existentes) e inclui os ${rs.novos} novos, mantendo o que foi editado aqui. “Substituir tudo” troca a lista pela planilha (com cópia de segurança antes).</p>` : ''}`,
+      botoes,
+    });
+    if (!r.valor) return;
+    const res = await aguarde('Importando…', () => chamar('importarDenunciantes', arquivo, senha, r.valor));
+    depois(res.lista, `${res.lista.length} códigos na lista.`);
+  } catch (err) {
+    if (!listaFechou(p, err)) avisar(err.message, true);
+  }
+}
+
 function telaCadastros(p) {
+  if (abaCadastros === 'denunciantes' && ehAdmin() && denunciantesLista) { telaDenunciantes(p); return; }
+  abaCadastros = 'listas';
   const admin = ehAdmin();
   const cartao = (tipo) => {
     const info = INFO_CADASTRO[tipo];
@@ -1727,7 +1921,8 @@ function telaCadastros(p) {
   p.innerHTML = cabecalho('Cadastros' + ajuda(admin
     ? 'Os nomes cadastrados aqui aparecem para escolher nas fichas das denúncias e das ações. Desativado: some da lista para as novas, mas continua nas antigas.'
     : 'Órgãos, parceiros e culturas. Somente o administrador altera estas listas.'), '') + `
-  <div class="conteudo"><div class="painel-grade">${cartao('orgaos')}${cartao('parceiros')}${cartao('culturas')}</div></div>`;
+  <div class="conteudo">${abasCadastros()}<div class="painel-grade">${cartao('orgaos')}${cartao('parceiros')}${cartao('culturas')}</div></div>`;
+  ligarAbasCadastros(p);
 
   const depois = async (cad, msg) => {
     cadastros = cad;
