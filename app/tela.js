@@ -1106,7 +1106,7 @@ function telaFicha(p, existente) {
         ${campo('Protocolo interno', 'protocolo', { ph: '001/26' })}
         ${campo('Data de recebimento', 'dataRecebimento', { tipo: 'date' })}
         ${campo('Forma de recebimento', 'formaRecebimento', { sugestoes: 'formas' })}
-        ${campo('Código do denunciante', 'codigoDenunciante', { ph: '6 - V', ajuda: 'Identificação interna de quem fez a denúncia.' })}
+        ${campo('Código do denunciante', 'codigoDenunciante', { ph: '6 - V' })}
         ${campo('Vínculo com denúncias anteriores', 'vinculos', { classe: 'ocupa2', ph: '032/20 | 040/20', ajuda: 'Protocolos de denúncias anteriores ligadas a esta, separados por | (ex.: 032/20 | 040/20). Ao lado aparece um botão para abrir cada uma.' })}
         <div class="campo" id="vinculos-links" style="justify-content:flex-end"></div>
         <div class="campo ocupa-tudo"><span>Culturas envolvidas</span><div class="alternavel">
@@ -1123,10 +1123,10 @@ function telaFicha(p, existente) {
         ${campo('CPF', 'denunciado.cpf', { attrs: 'data-doc="cpf" placeholder="000.000.000-00"', dica: '' })}
         ${campo('CNPJ', 'denunciado.cnpj', { attrs: 'data-doc="cnpj" placeholder="00.000.000/0000-00"', dica: '' })}
         <label class="campo"><span>Coordenadas</span><div class="entrada-com-botao"><input data-c="denunciado.coordenadas" value="${esc(d.denunciado.coordenadas)}" placeholder="28°02'20.5&quot;S 54°19'15.1&quot;W"><button class="btn" type="button" id="btn-mapa" title="Abrir no Google Maps">${ICONE.mapa}</button></div><span class="dica" id="coord-dica"></span></label>
-        <div class="campo ocupa2"><span>Município(s)${ajuda('Escolha na lista oficial do IBGE. Distrito, linha ou comunidade vão em “Localidade”.')}</span>
+        <div class="campo ocupa2"><span>Município</span>
           <div class="mun-caixa" id="mun-caixa"><span id="mun-chips"></span><input id="mun-busca" placeholder="Digite e escolha na lista…" autocomplete="off"></div>
           <span class="dica" id="mun-dica"></span></div>
-        ${campo('Localidade / distrito', 'denunciado.localidade', { ph: 'Distrito, linha, comunidade…' })}
+        ${campo('Localidade / distrito', 'denunciado.localidade', { ajuda: 'Distrito, linha, comunidade ou interior.' })}
         ${campo('Endereço / referência', 'denunciado.endereco', { tipo: 'textarea', classe: 'ocupa2', linhas: 2 })}
         <label class="campo"><span>Rede social / links</span><textarea data-c="denunciado.redeSocial" rows="2">${esc(d.denunciado.redeSocial)}</textarea><span class="dica" id="links-rede"></span></label>
       </div></section>
@@ -1376,7 +1376,7 @@ function atualizarLaterais() {
     $$('#painel-ligacoes [data-abrir]').forEach((el) => el.addEventListener('click', () => { telaAnteriorAFicha = 'lista'; ir('ficha', el.dataset.abrir); }));
 
     const c = M.lerCoordenadas(d.denunciado.coordenadas);
-    $('#coord-dica').textContent = d.denunciado.coordenadas ? (c ? `Lido como ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}` : 'Não consegui ler estas coordenadas') : '';
+    $('#coord-dica').textContent = d.denunciado.coordenadas && !c ? 'Não consegui ler estas coordenadas' : '';
 
     const urls = String(d.denunciado.redeSocial || '').match(/https?:\/\/[^\s|]+/g) || [];
     $('#links-rede').innerHTML = urls.map((u, i) => `<a href="#" data-url="${esc(u)}">${ICONE.link.replace('class="icone"', 'class="icone" style="width:13px;height:13px;vertical-align:-2px"')} link ${i + 1}</a>`).join(' &nbsp; ');
