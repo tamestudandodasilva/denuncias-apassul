@@ -1038,7 +1038,7 @@ function telaFicha(p, existente) {
       <section class="cartao ficha-topo">
         <div><div class="campo"><span>Protocolo</span></div><div class="prot-grande">${esc(d.protocolo)}</div></div>
         <label class="campo"><span>Situação</span>
-          <select data-c="status" class="situacao-sel" id="sel-status" style="background:${st.cor};color:${st.texto}">${M.STATUS.map((s) => `<option value="${esc(s.id)}" ${s.id === d.status ? 'selected' : ''}>${esc(s.id)}</option>`).join('')}</select>
+          <select data-c="status" class="situacao-sel" id="sel-status" style="background:${st.cor};color:${st.texto}">${M.STATUS.map((s) => `<option value="${esc(s.id)}" data-cor="${esc(s.cor)}" ${s.id === d.status ? 'selected' : ''}>${esc(s.id)}</option>`).join('')}</select>
         </label>
         <div class="dica" id="desc-status" style="color:var(--texto-2);font-size:13px;flex:1;min-width:200px">${esc(st.desc)}</div>
       </section>
