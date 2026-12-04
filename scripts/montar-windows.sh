@@ -42,6 +42,8 @@ cp -r app "$APP/app"
 (cd "$APP" && npm ci --omit=dev --no-audit --no-fund --loglevel=error && rm -f package-lock.json)
 # libheif-js (fotos do iPhone) traz 4 versões da biblioteca; o programa usa só libheif-bundle.js
 rm -rf "$APP/node_modules/libheif-js/libheif"
+# pdf-lib (anexos dentro do relatório em PDF): o programa usa só a versão cjs
+rm -rf "$APP/node_modules/pdf-lib/dist" "$APP/node_modules/pdf-lib/es" "$APP/node_modules/pdf-lib/src" "$APP/node_modules/pdf-lib/ts3.4"
 rm -f "$APP/node_modules/libheif-js/libheif-wasm/libheif-bundle.mjs" "$APP/node_modules/libheif-js/libheif-wasm/libheif.js" "$APP/node_modules/libheif-js/libheif-wasm/libheif.wasm"
 # Um único arquivo app.asar abre mais rápido no Windows do que milhares de arquivos soltos
 npx --no-install asar pack "$APP" "$PASTA/resources/app.asar"

@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.12**.
+- Versão atual: **1.4.13**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -127,6 +127,14 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   monta o HTML; o canal `gerarPdf` imprime numa janela escondida sem
   JavaScript (printToPDF, A4, rodapé com páginas), salva onde a pessoa
   escolher e abre o PDF. Não leva CPF/CNPJ nem contato dos denunciados.
+- 1.4.13: no relatório, **tudo clicável**: links de anexo viram links do PDF;
+  arquivos (fotos, vídeos, PDFs, planilhas...) vão **dentro do PDF** (pdf-lib,
+  `embutirAnexos` no main.js) e a miniatura abre o arquivo no Adobe Reader /
+  Foxit (ação JavaScript `exportDataObject`; no HTML a miniatura aponta para
+  `https://anexo.invalid/<id>`, trocado depois de impresso). Também ficam no
+  painel de anexos (clipe). Passando de 20 MB com vídeo, pergunta se leva os
+  vídeos; os que ficam fora aparecem como "não incluído no PDF". A pessoa
+  usa Adobe e Foxit (navegador não abre anexo embutido).
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no

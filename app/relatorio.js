@@ -44,6 +44,9 @@ const Relatorio = (() => {
     ol.tempo time { font-weight: 700; color: #154d39; margin-right: 6px; }
     .texto { white-space: pre-wrap; }
     .anexos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    a.anexo { display: block; color: inherit; text-decoration: none; }
+    a.anexo .nome span { color: #1f6b4f; text-decoration: underline; }
+    .dica-anexos { margin: -2px 0 8px; }
     .anexo { border: 1px solid #dfe6e2; border-radius: 8px; overflow: hidden; break-inside: avoid; }
     .anexo .mini { aspect-ratio: 4 / 3; background: #eef1f5; overflow: hidden; display: grid; place-items: center; color: #56665f; font-weight: 700; }
     .anexo .mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -89,14 +92,21 @@ const Relatorio = (() => {
     return `<dl class="ficha">${itens.map(([k, v]) => `<dt>${k}</dt><dd class="texto">${esc(v)}</dd>`).join('')}</dl>`;
   }
 
-  function anexos(a, minis) {
+  // Arquivos guardados dentro do PDF: a miniatura aponta para "https://anexo.invalid/<id>",
+  // que o processo principal troca pelo comando de abrir o arquivo embutido.
+  function anexos(a, minis, incluidos) {
     const lista = a.anexos || [];
     if (!lista.length) return '';
-    return `<h2>Anexos (${lista.length})</h2><div class="anexos">${lista.map((x) => {
+    const algum = lista.some((x) => incluidos.has(x.id));
+    return `<h2>Anexos (${lista.length})</h2>${algum ? '<p class="nota dica-anexos">Os arquivos estão guardados dentro deste PDF: clique na miniatura para abrir (no Adobe Acrobat Reader ou no Foxit). Também aparecem no painel de anexos do leitor (ícone de clipe).</p>' : ''}<div class="anexos">${lista.map((x) => {
       const m = minis[x.id];
-      const sub = x.tipo === 'link' ? x.url : `${tamanho(x.tamanho)} · ${new Date(x.quando).toLocaleDateString('pt-BR')}`;
-      return `<div class="anexo"><div class="mini">${m ? `<img src="${m.img}" alt=""${m.alta ? ' class="alta"' : ''}>` : esc((x.tipo || '?').toUpperCase())}</div>
-        <div class="nome">${esc(x.nome)}<span>${esc(sub)}</span></div></div>`;
+      const fora = x.tipo !== 'link' && !incluidos.has(x.id);
+      const sub = x.tipo === 'link' ? x.url : `${tamanho(x.tamanho)} · ${new Date(x.quando).toLocaleDateString('pt-BR')}${fora ? ' · não incluído no PDF' : ''}`;
+      // link: o cartão inteiro é clicável; arquivo: abre o que está dentro do PDF
+      const tag = x.tipo === 'link' ? (/^https?:\/\//i.test(x.url || '') ? `a href="${esc(x.url)}"` : 'div')
+        : incluidos.has(x.id) ? `a href="https://anexo.invalid/${esc(x.id)}"` : 'div';
+      return `<${tag} class="anexo"><div class="mini">${m ? `<img src="${m.img}" alt=""${m.alta ? ' class="alta"' : ''}>` : esc((x.tipo || '?').toUpperCase())}</div>
+        <div class="nome">${esc(x.nome)}<span>${esc(sub)}</span></div></${tag.split(' ')[0]}>`;
     }).join('')}</div>`;
   }
 
@@ -111,7 +121,28 @@ const Relatorio = (() => {
     return minis;
   }
 
+  // Arquivos que vão dentro do PDF. Passando de 20 MB, pergunta se leva os vídeos.
+  const LIMITE = 20 * 1048576;
+  async function escolherIncluidos(a) {
+    const arqs = (a.anexos || []).filter((x) => x.tipo !== 'link');
+    const total = arqs.reduce((s, x) => s + (x.tamanho || 0), 0);
+    const videos = arqs.filter((x) => x.tipo && /^(mp4|mov|webm|3gp|avi|mkv|m4v|wmv)$/i.test(x.tipo));
+    if (total <= LIMITE || !videos.length) return new Set(arqs.map((x) => x.id));
+    const semVideos = total - videos.reduce((s, x) => s + (x.tamanho || 0), 0);
+    const r = await dialogo({
+      titulo: 'Relatório PDF com anexos',
+      html: `<p>Os anexos somam <b>${tamanho(total)}</b>, dos quais <b>${tamanho(total - semVideos)}</b> são ${videos.length === 1 ? 'o vídeo' : `${videos.length} vídeos`}.</p>
+        <p class="fraco">Um PDF grande pode não passar por e-mail ou WhatsApp. Sem os vídeos, fica com cerca de ${tamanho(semVideos)}.</p>`,
+      botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: `Com os vídeos (${tamanho(total)})`, valor: 'com' }, { rotulo: 'Sem os vídeos', valor: 'sem', classe: 'primario' }],
+    });
+    if (!r.valor) return null;
+    const fora = new Set(r.valor === 'sem' ? videos.map((x) => x.id) : []);
+    return new Set(arqs.filter((x) => !fora.has(x.id)).map((x) => x.id));
+  }
+
   async function acao(a) {
+    const incluidos = await escolherIncluidos(a);
+    if (!incluidos) return null;
     const minis = (a.id && (a.anexos || []).length) ? await medir(await chamar('miniaturas', 'acao', a.id)) : {};
     const st = situacaoAcao(a.situacao);
     const tp = tipoAcao(a.tipo);
@@ -151,11 +182,11 @@ const Relatorio = (() => {
       <h2>Linha do tempo</h2>${linhaDoTempo(a)}
       <h2>Resultado</h2>${resultado(a)}
       ${a.observacoes ? `<h2>Observações</h2><p class="texto">${esc(a.observacoes)}</p>` : ''}
-      ${anexos(a, minis)}
+      ${anexos(a, minis, incluidos)}
       <p class="rodape">Gerado em ${agora.toLocaleDateString('pt-BR')} às ${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} por ${esc(usuario?.nome || '')}.</p>
       </body></html>`;
     const nome = `Ação ${String(a.codigo || '').replace('/', '-')} - ${a.titulo || 'relatório'}`.slice(0, 120);
-    return chamar('gerarPdf', html, nome);
+    return chamar('gerarPdf', html, nome, { tipo: 'acao', id: a.id, anexos: [...incluidos] });
   }
 
   return { acao };

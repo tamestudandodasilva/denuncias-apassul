@@ -1049,7 +1049,54 @@ ipcMain.handle('removerAnexo', resposta((tipo, id, anexoId) => {
 // ---------- Relatório em PDF ----------
 // A tela monta o HTML (só texto e imagens embutidas); aqui ele vira PDF numa janela
 // escondida, sem JavaScript, e é salvo onde a pessoa escolher.
-ipcMain.handle('gerarPdf', resposta(async (html, nomeSugerido) => {
+// Arquivos dentro do PDF: cada miniatura vira um link para "https://anexo.invalid/<id>"
+// no HTML; depois de impresso, esse link é trocado por um comando que abre o arquivo
+// guardado no PDF (funciona no Adobe Acrobat Reader e no Foxit; fica também no
+// painel de anexos do leitor).
+const MIME_PDF = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', heic: 'image/heic',
+  mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', '3gp': 'video/3gpp', avi: 'video/x-msvideo', mkv: 'video/x-matroska',
+  mp3: 'audio/mpeg', ogg: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', wav: 'audio/wav', aac: 'audio/aac',
+  pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', zip: 'application/zip',
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet',
+};
+async function embutirAnexos(pdf, incluir) {
+  if (!incluir || !Array.isArray(incluir.anexos) || !incluir.anexos.length) return pdf;
+  const { PDFDocument, PDFName, PDFDict, PDFHexString } = require('pdf-lib');
+  const doc = await PDFDocument.load(pdf);
+  const nomes = new Map();
+  const usados = new Set();
+  for (const anexoId of incluir.anexos.slice(0, 500)) {
+    const x = acharAnexo(incluir.tipo, incluir.id, anexoId);
+    if (x.tipo === 'link') continue;
+    let nome = nomeSeguro(x.nome);
+    for (let i = 2; usados.has(nome.toLowerCase()); i++) nome = nomeSeguro(x.nome).replace(/(\.[^.]*)?$/, ` (${i})$1`);
+    usados.add(nome.toLowerCase());
+    await doc.attach(banco.lerAnexo(x.id), nome, { mimeType: MIME_PDF[x.tipo] || 'application/octet-stream', description: x.nome, creationDate: new Date(x.quando), modificationDate: new Date(x.quando) });
+    nomes.set(x.id, nome);
+  }
+  for (const pagina of doc.getPages()) {
+    const annots = pagina.node.Annots();
+    if (!annots) continue;
+    for (let i = 0; i < annots.size(); i++) {
+      const annot = annots.lookup(i, PDFDict);
+      const acao = annot.lookup(PDFName.of('A'));
+      const uri = acao instanceof PDFDict ? acao.lookup(PDFName.of('URI')) : null;
+      const m = uri && typeof uri.decodeText === 'function' && uri.decodeText().match(/^https:\/\/anexo\.invalid\/(x[0-9a-f]{16})$/);
+      if (!m) continue;
+      const nome = nomes.get(m[1]);
+      if (nome) {
+        annot.set(PDFName.of('A'), doc.context.obj({ Type: 'Action', S: 'JavaScript', JS: PDFHexString.fromText(`this.exportDataObject({ cName: ${JSON.stringify(nome)}, nLaunch: 2 });`) }));
+      } else annot.delete(PDFName.of('A'));
+    }
+  }
+  return Buffer.from(await doc.save());
+}
+
+ipcMain.handle('gerarPdf', resposta(async (html, nomeSugerido, incluir) => {
   exigirAberto();
   if (typeof html !== 'string' || html.length > 60 * 1024 * 1024) throw new Error('Relatório inválido.');
   const r = await dialog.showSaveDialog(janela, {
@@ -1074,7 +1121,7 @@ ipcMain.handle('gerarPdf', resposta(async (html, nomeSugerido) => {
       headerTemplate: '<span></span>',
       footerTemplate: '<div style="width:100%;font-size:8px;color:#8a968f;padding:0 12mm;display:flex;justify-content:space-between;font-family:Segoe UI,Arial,sans-serif"><span>APASSUL · Protocolo Denúncias</span><span>Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div>',
     });
-    fs.writeFileSync(r.filePath, pdf);
+    fs.writeFileSync(r.filePath, await embutirAnexos(pdf, incluir));
   } finally {
     w.destroy();
     try { fs.unlinkSync(tmp); } catch { /* já apagado */ }
