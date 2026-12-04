@@ -9,6 +9,7 @@ const { importarPlanilha } = require('./importador.js');
 const { exportarExcel } = require('./exportador.js');
 const Atualizador = require('./atualizador.js');
 const Modelo = require('./app/modelo.js');
+const Fontes = require('./app/fontes.js');
 
 app.commandLine.appendSwitch('lang', 'pt-BR');
 
@@ -397,6 +398,7 @@ ipcMain.handle('salvar', resposta((d) => {
     if (!reg.protocolo) reg.protocolo = Modelo.proximoProtocolo(lista, reg.ano);
     else if (lista.some((x) => Modelo.chaveProtocolo(x.protocolo) === Modelo.chaveProtocolo(reg.protocolo))) throw new Error(`O protocolo ${reg.protocolo} já existe.`);
     reg.criadoEm = agora;
+    delete reg.fontesPublicas;
     reg.historico = [{ quando: agora, usuario: quem(), texto: `Denúncia registrada (situação: ${reg.status})` }];
     lista.push(reg);
   } else {
@@ -406,6 +408,8 @@ ipcMain.handle('salvar', resposta((d) => {
     if (Modelo.chaveProtocolo(reg.protocolo) !== Modelo.chaveProtocolo(antes.protocolo) && lista.some((x) => x.id !== reg.id && Modelo.chaveProtocolo(x.protocolo) === Modelo.chaveProtocolo(reg.protocolo))) {
       throw new Error(`O protocolo ${reg.protocolo} já existe.`);
     }
+    // o resultado das consultas em fontes públicas é gravado só pelo processo principal
+    if (antes.fontesPublicas) reg.fontesPublicas = antes.fontesPublicas; else delete reg.fontesPublicas;
     const mudancas = descreverMudancas(antes, reg);
     reg.historico = [...(antes.historico || [])];
     if (mudancas.length) reg.historico.push({ quando: agora, usuario: quem(), texto: 'Alterado: ' + mudancas.join('; ') });
@@ -413,6 +417,166 @@ ipcMain.handle('salvar', resposta((d) => {
   }
   banco.gravar();
   return reg;
+}));
+
+// ---------- fontes públicas ----------
+// Só o termo consultado (CNPJ, nome, empresa) sai do computador; nada da denúncia é enviado.
+const UA_FONTES = { 'User-Agent': 'protocolo-denuncias' };
+
+// GET com tempo limite. Devolve { status, json } ou { erro } (sem internet, fora do ar)
+async function buscarJson(url, cabecalhos = {}) {
+  let r;
+  try {
+    r = await net.fetch(url, { headers: { Accept: 'application/json', ...UA_FONTES, ...cabecalhos }, signal: AbortSignal.timeout(25000) });
+  } catch {
+    return { erro: 'Sem resposta da consulta (sem internet ou serviço fora do ar). Tente de novo mais tarde.' };
+  }
+  if (r.status === 429) return { status: 429, erro: 'Muitas consultas seguidas. Espere um minuto e tente de novo.' };
+  if (r.status === 401 || r.status === 403) return { status: r.status, erro: 'A consulta recusou o acesso (confira a chave).' };
+  if (!r.ok) return { status: r.status, erro: `A consulta não respondeu agora (HTTP ${r.status}). Tente de novo mais tarde.` };
+  try { return { status: r.status, json: await r.json() }; } catch { return { status: r.status, erro: Fontes.AVISO_FORMATO }; }
+}
+
+async function consultarCnpj(dg) {
+  const e = { cnpj: dg, fonte: Fontes.FONTE_CNPJ, consultadoEm: new Date().toISOString() };
+  const r = await buscarJson(Fontes.URL_CNPJ(dg));
+  if (r.json) {
+    try { return { ...e, dados: Fontes.resumirCnpj(r.json) }; } catch { /* tenta a reserva */ }
+  }
+  // primeira fonte falhou: tenta a segunda (OpenCNPJ)
+  const r2 = await buscarJson(Fontes.URL_CNPJ_RESERVA(dg));
+  if (r2.json) {
+    try { return { ...e, fonte: Fontes.FONTE_CNPJ_RESERVA, dados: Fontes.resumirCnpjReserva(r2.json) }; } catch { /* formato inesperado */ }
+  }
+  if (r.status === 404 && (r2.status === 404 || !r2.json)) return { ...e, erro: 'CNPJ não encontrado na Receita Federal.' };
+  return { ...e, erro: r.erro || Fontes.AVISO_FORMATO };
+}
+
+async function consultarDiarios(t) {
+  const q = `"${t.termo}"`;
+  let ultimo = null;
+  for (const url of Fontes.URLS_DIARIOS) {
+    const r = await buscarJson(url(q));
+    if (r.json) {
+      try { return { ...t, ...Fontes.lerDiarios(t.termo, r.json) }; } catch { ultimo = Fontes.AVISO_FORMATO; continue; }
+    }
+    ultimo = r.erro;
+  }
+  return { ...t, itens: [], erro: ultimo || Fontes.AVISO_FORMATO };
+}
+
+async function consultarSancoes(dg, chave) {
+  const itens = [];
+  for (const cadastro of ['ceis', 'cnep']) {
+    const r = await buscarJson(Fontes.URL_SANCOES(cadastro, dg), { 'chave-api-dados': chave });
+    if (!r.json) return { cnpj: dg, itens: [], erro: r.erro };
+    try { itens.push(...Fontes.lerSancoes(cadastro, dg, r.json)); } catch { return { cnpj: dg, itens: [], erro: Fontes.AVISO_FORMATO }; }
+  }
+  return { cnpj: dg, itens };
+}
+
+const configFontes = () => {
+  const b = banco.banco;
+  if (!b.configFontes) b.configFontes = {};
+  return b.configFontes;
+};
+
+ipcMain.handle('lerConfigFontes', resposta(() => {
+  exigirAberto();
+  return { temChaveTransparencia: !!configFontes().chaveTransparencia, linkChave: Fontes.URL_CHAVE_TRANSPARENCIA };
+}));
+
+ipcMain.handle('salvarConfigFontes', resposta(({ chaveTransparencia } = {}) => {
+  exigirAdmin();
+  const c = String(chaveTransparencia || '').trim();
+  if (c && !/^[A-Za-z0-9_-]{16,80}$/.test(c)) throw new Error('Essa chave não parece válida. Copie exatamente como veio no e-mail do Portal da Transparência.');
+  if (c) configFontes().chaveTransparencia = c; else delete configFontes().chaveTransparencia;
+  banco.gravar();
+  return { temChaveTransparencia: !!c };
+}));
+
+let consultandoFontes = false;
+// todos = false: só o que ainda não foi consultado (busca automática ao salvar)
+ipcMain.handle('buscarFontes', resposta(async (id, { todos = false } = {}) => {
+  exigirAberto();
+  if (consultandoFontes) throw new Error('Já há uma consulta em andamento. Aguarde.');
+  const achar = () => banco.banco.denuncias.find((x) => x.id === id);
+  const d = achar();
+  if (!d) throw new Error('Denúncia não encontrada.');
+  const { cnpjs } = Fontes.documentosDa(d);
+  const fp0 = d.fontesPublicas || {};
+  const antes = fp0.empresas || [];
+  const pedir = todos ? cnpjs : cnpjs.filter((c) => !antes.some((e) => e.cnpj === c));
+  const extras = todos || !fp0.diarios || pedir.length > 0;
+  if (!pedir.length && !extras) return { denuncia: d, consultados: 0, encontrados: 0 };
+  const chave = configFontes().chaveTransparencia;
+  consultandoFontes = true;
+  const novos = [];
+  let diarios = null;
+  let sancoes = null;
+  try {
+    for (const c of pedir.slice(0, 10)) novos.push(await consultarCnpj(c));
+    if (extras) {
+      // a razão social recém-consultada também entra na pesquisa dos diários
+      const prov = { ...d, fontesPublicas: { ...fp0, empresas: [...novos, ...antes.filter((e) => !novos.some((n) => n.cnpj === e.cnpj))] } };
+      const termos = Fontes.termosDiarios(prov);
+      diarios = { consultadoEm: new Date().toISOString(), termos: [] };
+      for (const t of termos) diarios.termos.push(await consultarDiarios(t));
+      sancoes = { consultadoEm: new Date().toISOString(), porCnpj: [] };
+      if (!chave) sancoes.semChave = true;
+      else for (const c of cnpjs.slice(0, 10)) sancoes.porCnpj.push(await consultarSancoes(c, chave));
+    }
+  } finally { consultandoFontes = false; }
+  if (!sessao || !banco.aberto()) throw new Error('A sessão foi encerrada. Entre novamente.');
+  const atual = achar(); // pode ter sido salva enquanto consultava
+  if (!atual) throw new Error('Denúncia não encontrada.');
+  const fp = atual.fontesPublicas || {};
+  const anteriores = fp.empresas || [];
+  // um resultado por CNPJ; se a nova consulta falhou, mantém o resultado bom anterior
+  const empresas = Fontes.documentosDa(atual).cnpjs.map((c) => {
+    const n = novos.find((e) => e.cnpj === c);
+    const v = anteriores.find((e) => e.cnpj === c);
+    if (n && (n.dados || !v || !v.dados)) return n;
+    return v || null;
+  }).filter(Boolean);
+  const agora = new Date().toISOString();
+  atual.fontesPublicas = { ...fp, empresas, consultadoEm: agora, por: quem() };
+  if (diarios) atual.fontesPublicas.diarios = diarios;
+  if (sancoes) atual.fontesPublicas.sancoes = sancoes;
+  const partes = [];
+  if (novos.length) partes.push(`Receita Federal: ${novos.filter((e) => e.dados).length} de ${novos.length} CNPJ`);
+  // contagens só do que respondeu; o que falhou aparece como "sem resposta", nunca como zero
+  const contar = (lista, rot) => {
+    const ok = lista.filter((x) => !x.erro);
+    if (!lista.length) return null;
+    if (!ok.length) return `${rot}: sem resposta`;
+    return `${rot}: ${ok.reduce((s, x) => s + (x.itens || []).length, 0)}${ok.length < lista.length ? ` (${lista.length - ok.length} sem resposta)` : ''}`;
+  };
+  if (diarios) partes.push(contar(diarios.termos, 'menções em diários oficiais'));
+  if (sancoes && !sancoes.semChave) partes.push(contar(sancoes.porCnpj, 'sanções'));
+  if (sancoes && sancoes.semChave) partes.push('sanções: sem chave');
+  atual.historico = [...(atual.historico || []), { quando: agora, usuario: quem(), texto: `Consulta em fontes públicas (${partes.filter(Boolean).join("; ")})` }];
+  banco.gravar();
+  const falhas = novos.filter((e) => !e.dados).length + (diarios ? diarios.termos.filter((t) => t.erro).length : 0) + (sancoes ? sancoes.porCnpj.filter((x) => x.erro).length : 0);
+  return { denuncia: atual, consultados: novos.length + (diarios ? diarios.termos.length : 0), encontrados: novos.filter((e) => e.dados).length, falhas };
+}));
+
+// Relatório das fontes públicas em PDF (o arquivo gerado não tem senha)
+ipcMain.handle('relatorioFontes', resposta(async (id) => {
+  exigirAberto();
+  const d = banco.banco.denuncias.find((x) => x.id === id);
+  if (!d) throw new Error('Denúncia não encontrada.');
+  const html = Fontes.htmlRelatorio(d, { emitidoPor: quem(), versao: VERSAO });
+  const nome = `Fontes públicas - Denúncia ${String(d.protocolo || d.numero).replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
+  const r = await dialog.showSaveDialog(janela, { title: 'Salvar relatório das fontes públicas', defaultPath: path.join(app.getPath('documents'), nome), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  if (r.canceled || !r.filePath) return null;
+  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false, contextIsolation: true } });
+  try {
+    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    const pdf = await w.webContents.printToPDF({ pageSize: 'A4', printBackground: true });
+    fs.writeFileSync(r.filePath, pdf);
+  } finally { w.destroy(); }
+  return r.filePath;
 }));
 
 // ---------- cadastro de órgãos e parceiros ----------

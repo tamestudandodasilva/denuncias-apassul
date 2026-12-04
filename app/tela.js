@@ -1146,6 +1146,8 @@ function telaFicha(p, existente) {
         ${campo('', 'observacoes', { tipo: 'textarea', linhas: 5 })}
       </div></section>
 
+      ${nova ? '' : '<section class="cartao" id="secao-fontes"></section>'}
+
       ${nova ? '' : secaoLinhaTempoDenuncia(d)}
 
       <div class="barra-salvar">
@@ -1352,7 +1354,7 @@ function telaFicha(p, existente) {
   desenharMunicipios();
 
   atualizarLaterais();
-  if (!nova) ligarCartaoAcoes(d);
+  if (!nova) { ligarCartaoAcoes(d); desenharFontes(); }
   if (nova) $('[data-c="formaRecebimento"]').focus();
 }
 let telaAnteriorAFicha = 'lista';
@@ -1409,10 +1411,127 @@ async function salvarFicha() {
     if (ficha.nova) { celebrarProtocolo(salvo.protocolo); Vida.som('protocolada'); }
     else { avisar('Alterações salvas.'); Vida.som('salvo'); }
     ir('ficha', salvo.id);
+    // consulta as fontes públicas sozinho na primeira vez e quando entra um CNPJ novo
+    if (precisaBuscarFontes(salvo)) buscarFontes(salvo.id, false);
   } catch (err) {
     avisar(err.message, true);
   } finally {
     if (btn.isConnected) { btn.disabled = false; btn.classList.remove('carregando'); }
+  }
+}
+
+// =====================================================================
+//  FONTES PÚBLICAS (dentro da ficha)
+// =====================================================================
+let fontesBuscando = null; // id da denúncia em consulta
+
+const abrirNoNavegador = (url) => chamar('abrirLink', url).catch((er) => avisar(er.message, true));
+
+function desenharFontes() {
+  const caixa = $('#secao-fontes');
+  if (!caixa || !ficha || !ficha.d.id) return;
+  const d = denuncias.find((x) => x.id === ficha.d.id) || ficha.d;
+  const fp = d.fontesPublicas || {};
+  const { cnpjs } = Fontes.documentosDa(d);
+  const buscando = fontesBuscando === d.id;
+  const termos = Fontes.termosDe(d);
+  const empresas = fp.empresas || [];
+  let corpo;
+  if (buscando) corpo = '<p class="fp-buscando"><span class="fp-giro"></span>Consultando as fontes públicas…</p>';
+  else if (empresas.length || fp.diarios) corpo = empresas.map((e) => Fontes.htmlEmpresa(d, e)).join('') + Fontes.htmlSancoes(fp) + Fontes.htmlDiarios(fp);
+  else if (cnpjs.length || termos.length) corpo = '<p class="fraco">Ainda não consultado.</p>';
+  else corpo = '<p class="fraco">Preencha o nome, a empresa, o CPF ou o CNPJ do denunciado.</p>';
+  const grupos = [...new Set(Fontes.CONSULTAS.map((c) => c.grupo))];
+  const consultas = termos.length ? `<div class="fp-secao"><h4>Consultas oficiais${ajuda('Sites que só funcionam com uma pessoa (têm “não sou um robô”). Ao clicar, o programa abre o site e copia o CNPJ, o CPF ou o nome: é só colar.')}</h4>
+    ${grupos.map((g) => `<div class="fp-grupo"><span class="fp-rot">${esc(g)}</span><div class="fp-links">${Fontes.CONSULTAS.map((c, i) => (c.grupo === g ? `<a href="#" data-consulta="${i}">${esc(c.rotulo)}</a>` : '')).join('')}</div></div>`).join('')}</div>` : '';
+  const pesquisas = termos.length ? `<div class="fp-secao fp-pesquisas"><h4>Pesquisar na internet${ajuda('Abre a pesquisa no navegador: autos de infração, apreensões e embargos, IBAMA e MAPA, RENASEM, imóvel rural, licenças, diários oficiais, notícias, processos e Portal da Transparência. Só o termo pesquisado é enviado.')}</h4>
+    <div class="fp-termos">${termos.map((t, i) => `<button type="button" class="fp-chip${i === 0 ? ' ativo' : ''}" data-i="${i}"><span>${esc(t.rotulo)}</span>${esc(t.termo)}</button>`).join('')}</div>
+    <div class="fp-links" id="fp-links"></div></div>` : '';
+  caixa.innerHTML = `<h3>6 · Fontes públicas${ajuda('Ao salvar, o programa consulta sozinho: o cadastro do CNPJ na Receita Federal (situação, atividades, endereço e sócios), as menções nos diários oficiais dos municípios e as sanções do governo federal. O resultado fica guardado na denúncia com a data da consulta. Só o termo consultado sai do computador.')}
+      ${fp.consultadoEm ? `<small>consultado em ${esc(Fontes.quandoBR(fp.consultadoEm))}</small>` : ''}</h3>
+    <div class="corpo">
+      ${corpo}
+      ${consultas}
+      ${pesquisas}
+      <div class="linha-botoes fp-botoes">
+        ${termos.length ? `<button class="btn" type="button" id="fp-buscar" ${buscando ? 'disabled' : ''}>${ICONE.busca}${fp.consultadoEm ? 'Buscar de novo' : 'Buscar agora'}</button>` : ''}
+        <button class="btn" type="button" id="fp-relatorio" ${buscando ? 'disabled' : ''}>Relatório em PDF</button>
+      </div>
+    </div>`;
+  $$('[data-url]', caixa).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); abrirNoNavegador(a.dataset.url); }));
+  $$('[data-consulta]', caixa).forEach((a) => a.addEventListener('click', async (e) => {
+    e.preventDefault();
+    const c = Fontes.CONSULTAS[Number(a.dataset.consulta)];
+    const atual = denuncias.find((x) => x.id === d.id) || d;
+    const valor = Fontes.dadoParaConsulta(atual, c);
+    if (valor) {
+      try { await navigator.clipboard.writeText(valor); avisar(`Copiado: ${valor}. É só colar no site.`); } catch { avisar(`Use: ${valor}`); }
+    }
+    abrirNoNavegador(c.url);
+  }));
+  // pesquisas: escolhe o termo, os botões abrem a pesquisa no navegador
+  const mostrarLinks = (i) => {
+    const caixaLinks = $('#fp-links');
+    if (!caixaLinks) return;
+    caixaLinks.innerHTML = Fontes.pesquisasPara(termos[i].termo).map((x) => `<a href="#" data-url="${esc(x.url)}">${esc(x.rotulo)}</a>`).join('');
+    $$('[data-url]', caixaLinks).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); abrirNoNavegador(a.dataset.url); }));
+  };
+  $$('.fp-chip', caixa).forEach((b) => b.addEventListener('click', () => {
+    $$('.fp-chip', caixa).forEach((x) => x.classList.toggle('ativo', x === b));
+    mostrarLinks(Number(b.dataset.i));
+  }));
+  if (termos.length) mostrarLinks(0);
+  $$('.fp-ver-todos', caixa).forEach((b) => {
+    const rotulo = b.textContent;
+    b.addEventListener('click', () => {
+      const resto = b.previousElementSibling.querySelector('.fp-resto');
+      resto.hidden = !resto.hidden;
+      b.textContent = resto.hidden ? rotulo : 'Mostrar menos';
+    });
+  });
+  const bb = $('#fp-buscar');
+  if (bb) bb.onclick = () => {
+    if (ficha.sujo) return avisar('Salve a denúncia antes de buscar.', true);
+    buscarFontes(d.id, true);
+  };
+  $('#fp-relatorio').onclick = (e) => ocupado(e.currentTarget, async () => {
+    if (ficha.sujo) return avisar('Salve a denúncia antes de gerar o relatório.', true);
+    try {
+      const arq = await chamar('relatorioFontes', d.id);
+      if (arq) avisar('Relatório salvo (o PDF não tem senha).');
+    } catch (err) { avisar(err.message, true); }
+  });
+}
+
+// Depois de salvar: consulta sozinho na primeira vez e quando entra um CNPJ novo
+function precisaBuscarFontes(d) {
+  const fp = d.fontesPublicas || {};
+  const ja = (fp.empresas || []).map((e) => e.cnpj);
+  if (Fontes.documentosDa(d).cnpjs.some((c) => !ja.includes(c))) return true;
+  return !fp.diarios && Fontes.termosDe(d).length > 0;
+}
+
+async function buscarFontes(id, todos) {
+  if (fontesBuscando) return;
+  fontesBuscando = id;
+  desenharFontes();
+  try {
+    const r = await chamar('buscarFontes', id, { todos });
+    const i = denuncias.findIndex((x) => x.id === id);
+    if (i >= 0) denuncias[i] = r.denuncia;
+    if (ficha && ficha.d.id === id) {
+      ficha.d.fontesPublicas = r.denuncia.fontesPublicas;
+      ficha.d.historico = r.denuncia.historico;
+    }
+    if (r.consultados) {
+      if (r.falhas) avisar('Parte das consultas não deu certo. Veja o bloco Fontes públicas.', true);
+      else avisar('Fontes públicas consultadas.');
+    }
+  } catch (err) {
+    avisar(err.message, true);
+  } finally {
+    fontesBuscando = null;
+    desenharFontes();
   }
 }
 
@@ -1467,6 +1586,7 @@ function telaMapa(p) {
 // =====================================================================
 async function telaConfig(p) {
   const est = await chamar('estado');
+  const cfgFontes = await chamar('lerConfigFontes').catch(() => ({}));
   const admin = ehAdmin();
   const soAdmin = '<p class="so-admin">Somente o administrador pode fazer isto.</p>';
   p.innerHTML = cabecalho('Dados e backup' + ajuda(`Os dados ficam criptografados em: ${est.pasta}`), '') + `
@@ -1488,6 +1608,10 @@ async function telaConfig(p) {
           <label class="campo"><span>Repita a nova</span><input type="password" id="s-nova2"></label>
           <div><button class="btn" id="c-senha" type="submit">Trocar minha senha</button></div>
         </form>
+      </div></section>
+      <section class="cartao c12"><h3>Consultas automáticas${ajuda('Sanções do governo federal (CEIS e CNEP) precisam de uma chave gratuita do Portal da Transparência: cadastre um e-mail no site e a chave chega por e-mail. A chave fica guardada com os dados, criptografada.')}</h3><div class="corpo linha-botoes">
+        <p class="explica" style="margin:0;flex:1">Portal da Transparência: <b>${cfgFontes.temChaveTransparencia ? 'chave cadastrada' : 'sem chave'}</b></p>
+        ${admin ? `<button class="btn" id="c-pedir-chave" type="button">Pedir chave gratuita</button><button class="btn" id="c-chave" type="button">${cfgFontes.temChaveTransparencia ? 'Trocar chave' : 'Cadastrar chave'}</button>` : ''}
       </div></section>
       <section class="cartao c12"><h3>Programa${ajuda('O programa procura versões novas sozinho ao entrar; quando houver, aparece “Nova versão” no canto inferior esquerdo. Atualizar não mexe nas denúncias.')}</h3><div class="corpo linha-botoes">
         <p class="explica" style="margin:0;flex:1">Versão instalada: <b>${esc(est.versao)}</b></p>
@@ -1511,6 +1635,21 @@ async function telaConfig(p) {
     if (a && a.nova) oferecerAtualizacao();
   });
   if ($('#c-restaurar')) $('#c-restaurar').onclick = (e) => ocupado(e.currentTarget, restaurarCopia);
+  if ($('#c-pedir-chave')) $('#c-pedir-chave').onclick = () => chamar('abrirLink', cfgFontes.linkChave).catch((er) => avisar(er.message, true));
+  if ($('#c-chave')) $('#c-chave').onclick = async () => {
+    const r = await dialogo({
+      titulo: 'Chave do Portal da Transparência',
+      html: 'Cole a chave que chegou por e-mail. Deixe em branco para apagar a chave.',
+      entrada: { tipo: 'password', dica: 'Chave da API' },
+      botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: 'Salvar', valor: true, classe: 'primario' }],
+    });
+    if (!r.valor) return;
+    try {
+      const res = await chamar('salvarConfigFontes', { chaveTransparencia: r.texto });
+      avisar(res.temChaveTransparencia ? 'Chave salva.' : 'Chave apagada.');
+      ir('config');
+    } catch (err) { avisar(err.message, true); }
+  };
   $('#c-sons').addEventListener('change', (e) => {
     Vida.ligarSom(e.target.checked);
     if (e.target.checked) Vida.som('salvo');

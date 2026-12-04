@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.6**.
+- Versão atual: **1.4.7**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -79,7 +79,30 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
 
 - 1.4.6: nome do programa com os acentos corrigidos no `package.json` (volta a
   guardar último login e som entre as versões) e trava na montagem.
+- 1.4.7: **Fontes públicas (OSINT)** na ficha da denúncia, seção "6 · Fontes
+  públicas" (`app/fontes.js` é compartilhado entre tela e processo principal;
+  consultas em `main.js`, canal `buscarFontes`). Ao salvar (primeira vez ou
+  CNPJ novo) consulta sozinho:
+  - CNPJ na Receita via BrasilAPI (reserva: OpenCNPJ) com sócios; sócio cujo
+    CPF parcial confere com o do denunciado fica destacado;
+  - menções nos diários oficiais (Querido Diário) por nome, empresa, razão
+    social e CNPJ;
+  - sanções CEIS/CNEP (Portal da Transparência), com chave gratuita que o
+    administrador cadastra em Dados e backup (guardada cifrada no banco).
+  Resultado fica em `d.fontesPublicas` (só o processo principal grava; o
+  `salvar` preserva). Também: 19 consultas oficiais com um clique (abre o site
+  e copia CNPJ/CPF/nome), pesquisas Google prontas (modelos do catálogo
+  OSINT Brazuca, github.com/osintbrazuca/osint-brazuca, MIT) e relatório PDF.
+  Resposta em formato inesperado vira aviso ("confira no site"), nunca
+  "nada encontrado".
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no
   programa (ainda não começou).
+- **Fontes públicas, conferir no computador real**: Querido Diário, Portal da
+  Transparência e OpenCNPJ foram feitos pela documentação e testados com
+  respostas de exemplo; o ambiente de nuvem do Claude não alcança esses
+  sites. Na primeira denúncia real, conferir se aparecem resultados ou avisos.
+- **Outras empresas dos mesmos sócios** automático: exige baixar a base de
+  sócios da Receita (vários GB). Por enquanto, botão "Rede CNPJ".
+- CPF não tem consulta pública gratuita: só pesquisas, sem contratar serviço.
