@@ -263,7 +263,9 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   - Saíram: editor de blocos de órgãos/parceiros da ficha, `chipTipo`,
     `resultadoCurto`, restos de "envios" na linha do tempo, rótulos antigos.
 - 1.4.21: **etapa em destaque** na linha do tempo (ação e ficha da denúncia):
-  a mais recente (última visível) vira cartão verde (`.lt-ativa`); clicar em
+  a mais recente (última visível) "salta" como no hover (cartão branco,
+  maior, com sombra; `.lt-ativa`) e as outras ficam menores e apagadas até
+  passar o mouse; clicar em
   outra etapa passa o destaque (`ligarDestaqueEtapas`/`destacarEtapa` em
   acoes.js). Só enquanto a tela está aberta; ao voltar, é a mais recente.
 
