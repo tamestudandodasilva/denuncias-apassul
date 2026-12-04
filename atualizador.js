@@ -32,9 +32,20 @@ function maisNova(a, b) {
 
 const electronPedido = (pkg) => String((pkg.devDependencies || {}).electron || '').replace(/^[\^~=v]/, '');
 
+const UA = { 'User-Agent': 'protocolo-denuncias' };
+
 async function verificar(versaoAtual, buscar = fetch) {
-  const r = await buscar(API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'protocolo-denuncias' } });
+  let r;
+  try {
+    r = await buscar(API, { headers: { Accept: 'application/vnd.github+json', ...UA } });
+  } catch (err) {
+    // a API não respondeu: tenta pela página antes de desistir
+    return verificarPelaPagina(versaoAtual, buscar);
+  }
   if (r.status === 404) return { nova: false, motivo: 'Ainda não há versões publicadas.' };
+  // 403/429 = a API limitou as consultas (60 por hora por conexão); 5xx = instabilidade.
+  // A página de versões não tem esse limite: segue por ela, sem a pessoa perceber.
+  if (r.status === 403 || r.status === 429 || r.status >= 500) return verificarPelaPagina(versaoAtual, buscar);
   if (!r.ok) throw new Error(`Não consegui consultar as atualizações (HTTP ${r.status}).`);
   const rel = await r.json();
   const versao = String(rel.tag_name || '').replace(/^v/, '');
@@ -50,6 +61,40 @@ async function verificar(versaoAtual, buscar = fetch) {
     pacote: asar && soma ? { url: asar.browser_download_url, tamanho: asar.size, nome: asar.name, somaUrl: soma.browser_download_url } : null,
     pagina: PAGINA,
   };
+}
+
+// Plano B: o feed github.com/<repo>/releases.atom (sem o limite da API) lista as versões,
+// a mais nova primeiro. Os nomes dos arquivos de cada versão são fixos, então dá para
+// montar os links direto. (O net.fetch do Electron não informa o endereço final de um
+// redirecionamento, por isso não dá para usar o /releases/latest.)
+const FEED = `https://github.com/${REPO_VERSOES}/releases.atom`;
+async function verificarPelaPagina(versaoAtual, buscar) {
+  let r;
+  try {
+    r = await buscar(FEED, { headers: { Accept: 'application/atom+xml', ...UA } });
+  } catch (err) {
+    throw new Error('Não foi possível falar com o GitHub agora (sem internet?).');
+  }
+  if (!r.ok) throw new Error(`Não consegui consultar as atualizações (HTTP ${r.status}).`);
+  const xml = await r.text();
+  const entrada = xml.split('<entry>')[1] || '';
+  const m = entrada.match(/\/releases\/tag\/v?([0-9][^"'<\s/]*)/);
+  if (!m) return { nova: false, motivo: 'Ainda não há versões publicadas.', pagina: PAGINA };
+  const versao = decodeURIComponent(m[1]);
+  if (!RE_VERSAO.test(versao)) return { nova: false, motivo: 'A versão publicada não tem número válido.', pagina: PAGINA };
+  const info = { nova: maisNova(versao, versaoAtual), versao, publicadaEm: null, pacote: null, pagina: PAGINA };
+  if (!info.nova) return info;
+  // confere se a versão tem o pacote de atualização automática (e pega o tamanho)
+  const base = `https://github.com/${REPO_VERSOES}/releases/download/v${versao}/`;
+  const nome = `Protocolo-Denuncias-app-v${versao}.asar`;
+  try {
+    const [ra, rs] = await Promise.all([
+      buscar(base + nome, { method: 'HEAD', headers: UA }),
+      buscar(base + nome + '.sha256', { method: 'HEAD', headers: UA }),
+    ]);
+    if (ra.ok && rs.ok) info.pacote = { url: base + nome, tamanho: Number(ra.headers.get('content-length')) || 0, nome, somaUrl: base + nome + '.sha256' };
+  } catch { /* sem o pacote: oferece a página para baixar o .zip */ }
+  return info;
 }
 
 async function baixar(url, destino, aoProgredir, buscar) {
@@ -186,4 +231,4 @@ function limparTemporarios() {
 // %APPDATA%\Protocolo Denúncias\atualizacoes (fixo, independente da pasta interna do Chromium)
 const pastaAtualizacoes = (app) => path.join(app.getPath('appData'), 'Protocolo Denúncias', 'atualizacoes');
 
-module.exports = { pastaAtualizacoes, verificar, baixarVersao, escolherVersao, confirmarInicio, limparTemporarios, maisNova, lerPacote, REPO_VERSOES, PAGINA };
+module.exports = { pastaAtualizacoes, verificar, verificarPelaPagina, baixarVersao, escolherVersao, confirmarInicio, limparTemporarios, maisNova, lerPacote, REPO_VERSOES, PAGINA };
