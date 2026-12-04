@@ -915,6 +915,36 @@ details.historico-acao[open] > summary::after { transform: rotate(90deg); }
 details.historico-acao > summary small { color: var(--texto-3); font-weight: 400; font-size: 12px; margin-left: auto; }
 details.historico-acao[open] > summary { border-bottom: 1px solid var(--borda); }
 
+/* ---------- v1.4.3: menos texto, ajuda no (?) e marca de ação nas denúncias ---------- */
+.ajuda {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: 1px;
+  width: 16px; height: 16px; margin-left: 5px; padding: 0; border-radius: 99px;
+  border: 1px solid var(--borda-forte); background: var(--superficie); color: var(--texto-3);
+  font-size: 10.5px; font-weight: 700; line-height: 1; text-transform: none; letter-spacing: 0;
+  cursor: pointer; transition: background var(--rapido), color var(--rapido), border-color var(--rapido);
+}
+.ajuda:hover, .ajuda.aberta { background: var(--marca); border-color: var(--marca); color: #fff; }
+.ajuda:focus-visible { outline: 2px solid var(--marca-anel); outline-offset: 2px; }
+h2 .ajuda, h3 .ajuda { vertical-align: 2px; }
+.balao-ajuda {
+  position: fixed; z-index: 400; max-width: 300px; padding: 9px 12px; border-radius: 9px;
+  background: #13261f; color: #fff; font-size: 12.5px; line-height: 1.45; font-weight: 400;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .22); animation: fundo-entra .14s var(--suave); white-space: pre-line;
+}
+.cabecalho h2 .ajuda { width: 18px; height: 18px; font-size: 11px; }
+.rodape-tabela .ajuda { margin-left: 6px; }
+.ficha-topo .ajuda { margin-left: 4px; }
+
+.marca-acao {
+  display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 1px 7px 1px 5px;
+  border-radius: 99px; font-size: 11px; font-weight: 600; white-space: nowrap;
+  background: #eeeaff; color: #5b3fd6; border: 1px solid #d9d0fd;
+}
+.marca-acao.t-orgao { background: #e8f0fc; color: #2457b0; border-color: #c8daf6; }
+.marca-acao svg { width: 11px; height: 11px; }
+.tabela tbody tr.em-acao td:first-child { box-shadow: inset 3px 0 0 #7a5af8; }
+.tabela tbody tr.em-acao.so-orgao td:first-child { box-shadow: inset 3px 0 0 #2e6fd8; }
+
 /* ---------- menos movimento (acessibilidade do Windows) ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }

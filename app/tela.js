@@ -304,6 +304,39 @@ document.addEventListener('mousemove', (e) => {
   dicaEl.style.top = (e.clientY + 16) + 'px';
 });
 
+// Botão de ajuda (?): clicar abre um balão com a explicação; clicar fora, Esc ou rolar fecha
+function ajuda(texto, id = '') {
+  return `<button type="button" class="ajuda"${id ? ` id="${id}"` : ''} data-ajuda="${esc(texto)}" aria-label="Ajuda" tabindex="0">?</button>`;
+}
+const balaoAjuda = document.createElement('div');
+balaoAjuda.className = 'balao-ajuda';
+balaoAjuda.hidden = true;
+balaoAjuda.setAttribute('role', 'tooltip');
+document.body.appendChild(balaoAjuda);
+let ajudaAberta = null;
+function fecharAjuda() { balaoAjuda.hidden = true; ajudaAberta?.classList.remove('aberta'); ajudaAberta = null; }
+document.addEventListener('click', (e) => {
+  const b = e.target.closest?.('.ajuda');
+  if (!b) { if (!e.target.closest?.('.balao-ajuda')) fecharAjuda(); return; }
+  e.preventDefault(); e.stopPropagation();
+  if (ajudaAberta === b) { fecharAjuda(); return; }
+  fecharAjuda();
+  ajudaAberta = b;
+  b.classList.add('aberta');
+  balaoAjuda.textContent = b.dataset.ajuda;
+  balaoAjuda.hidden = false;
+  const r = b.getBoundingClientRect();
+  const w = balaoAjuda.offsetWidth, h = balaoAjuda.offsetHeight;
+  const esq = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8));
+  const cima = r.bottom + 8 + h > window.innerHeight - 8;
+  balaoAjuda.style.left = esq + 'px';
+  balaoAjuda.style.top = (cima ? r.top - h - 8 : r.bottom + 8) + 'px';
+  balaoAjuda.classList.toggle('acima', cima);
+}, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ajudaAberta) { e.stopPropagation(); fecharAjuda(); } }, true);
+document.addEventListener('scroll', () => { if (ajudaAberta) fecharAjuda(); }, true);
+window.addEventListener('resize', () => { if (ajudaAberta) fecharAjuda(); });
+
 // =====================================================================
 //  Acesso: entrar, primeiro administrador, atualização da v1.1, recuperação, troca de senha
 // =====================================================================
@@ -726,6 +759,7 @@ function filtrar() {
     if (filtros.especial === 'abertas' && !M.STATUS_ABERTOS.includes(d.status)) return false;
     if (filtros.especial === 'semretorno' && !semRetorno(d)) return false;
     if (filtros.especial === 'incompletas' && M.checklist(d).every((c) => c.ok)) return false;
+    if (filtros.especial === 'emacao' && !acoes.some((a) => (a.denuncias || []).includes(d.id))) return false;
     if (termos.length) {
       const t = textoBusca(d);
       if (!termos.every((x) => t.includes(x))) return false;
@@ -799,15 +833,15 @@ function telaPainel(p) {
   const semRet = denuncias.filter((d) => semRetorno(d)).sort((a, b) => (dataEnvio(a) || a.dataRecebimento || '').localeCompare(dataEnvio(b) || b.dataRecebimento || ''));
   const grupos = indiceLigacoes().grupos.slice(0, 12);
 
-  p.innerHTML = cabecalho('Painel', `${total} denúncias registradas · ${doAno} em ${anoAtual}`,
+  p.innerHTML = cabecalho('Painel', `${doAno} em ${anoAtual}`,
     `<button class="btn" id="p-exportar">${ICONE.excel}Exportar Excel</button><button class="btn primario" id="p-nova">${ICONE.mais}Nova denúncia</button>`) + `
   <div class="conteudo">
     <div class="indicadores">
       <div class="cartao indicador" data-tom="marca" data-ir='{"especial":""}'><div class="ind-icone">${ICONE_IND.total}</div><div class="rotulo">Total</div><div class="valor" data-contar="${total}">${total}</div><div class="nota">desde ${porAno[0]?.[0] || '—'}</div></div>
-      <div class="cartao indicador" data-tom="azul" data-ir='{"especial":"abertas"}'><div class="ind-icone">${ICONE_IND.aberto}</div><div class="rotulo">Em aberto</div><div class="valor" data-contar="${abertas}">${abertas}</div><div class="nota">ainda exigem alguma ação</div></div>
+      <div class="cartao indicador" data-tom="azul" data-ir='{"especial":"abertas"}'><div class="ind-icone">${ICONE_IND.aberto}</div><div class="rotulo">Em aberto${ajuda('Denúncias que ainda exigem alguma ação da equipe.')}</div><div class="valor" data-contar="${abertas}">${abertas}</div></div>
       <div class="cartao indicador" data-tom="ambar" data-ir='{"status":["ENVIADA"]}'><div class="ind-icone">${ICONE_IND.retorno}</div><div class="rotulo">Aguardando retorno</div><div class="valor" data-contar="${enviadas}">${enviadas}</div><div class="nota">${semRet.length} há mais de 90 dias</div></div>
       <div class="cartao indicador" data-tom="ciano" data-ir='{"status":["FISCALIZADA"]}'><div class="ind-icone">${ICONE_IND.fiscal}</div><div class="rotulo">Fiscalizadas</div><div class="valor" data-contar="${fiscalizadas}">${fiscalizadas}</div><div class="nota">${total ? Math.round((fiscalizadas / total) * 100) : 0}% do total</div></div>
-      <div class="cartao indicador ${conferir ? 'tem-alerta' : ''}" data-tom="${conferir ? 'alerta' : 'cinza'}" data-ir='{"especial":"conferir"}'><div class="ind-icone">${ICONE_IND.conferir}</div><div class="rotulo">A classificar / conferir</div><div class="valor" data-contar="${conferir}">${conferir}</div><div class="nota">vieram da planilha sem cor clara</div></div>
+      <div class="cartao indicador ${conferir ? 'tem-alerta' : ''}" data-tom="${conferir ? 'alerta' : 'cinza'}" data-ir='{"especial":"conferir"}'><div class="ind-icone">${ICONE_IND.conferir}</div><div class="rotulo">A classificar / conferir${ajuda('Vieram da planilha sem cor de situação ou com cor fora da legenda.')}</div><div class="valor" data-contar="${conferir}">${conferir}</div></div>
     </div>
 
     <div class="painel-grade">
@@ -832,7 +866,7 @@ function telaPainel(p) {
         : '<div class="vazio">Nenhuma pendência de retorno.</div>'}
       </div></section>
 
-      <section class="cartao c12"><h3>Denunciados recorrentes <small>mesmo CNPJ, CPF, telefone, nome ou empresa em mais de uma denúncia</small></h3><div class="corpo">
+      <section class="cartao c12"><h3>Denunciados recorrentes${ajuda('Mesmo CNPJ, CPF, telefone, nome ou empresa em mais de uma denúncia.')}</h3><div class="corpo">
         ${grupos.length ? `<ul class="lista-simples">${grupos.map((g) => {
           const ids = g.map((d) => d.id);
           const nomes = [...new Set(g.map(nomeDe))].slice(0, 3).join(' · ');
@@ -884,7 +918,7 @@ function telaLista(p) {
   p.innerHTML = cabecalho('Denúncias', '', `<button class="btn" id="l-exportar">${ICONE.excel}Exportar estas</button><button class="btn primario" id="l-nova">${ICONE.mais}Nova denúncia</button>`) + `
   <div class="conteudo">
     <div class="filtros">
-      <div class="busca">${ICONE.busca}<input id="busca" class="entrada" placeholder="Buscar por nome, CNPJ, telefone, município, protocolo, cultivar, observação…  (Ctrl+F)" value="${esc(filtros.busca)}"></div>
+      <div class="busca">${ICONE.busca}<input id="busca" class="entrada" placeholder="Buscar nome, CNPJ, telefone, município, protocolo…  (Ctrl+F)" value="${esc(filtros.busca)}"></div>
       <select class="entrada" id="f-ano"><option value="">Todos os anos</option>${anos.map((a) => opt(a, a, filtros.ano)).join('')}</select>
       <select class="entrada" id="f-cultura"><option value="">Todas as culturas</option>${M.CULTURAS.map((c) => opt(c.id, c.nome, filtros.cultura)).join('')}${opt('outras', 'Outras', filtros.cultura)}</select>
       <select class="entrada" id="f-forma"><option value="">Qualquer forma</option>${formas.map((f) => opt(f, f, filtros.forma)).join('')}</select>
@@ -894,6 +928,7 @@ function telaLista(p) {
         <option value="">Sem filtro especial</option>
         ${opt('abertas', 'Em aberto', filtros.especial)}${opt('semretorno', 'Sem retorno +90 dias', filtros.especial)}
         ${opt('incompletas', 'Faltam informações', filtros.especial)}${opt('conferir', 'A classificar / conferir', filtros.especial)}
+        ${opt('emacao', 'Em alguma ação', filtros.especial)}
       </select>
       <button class="btn" id="f-limpar">Limpar</button>
     </div>
@@ -953,10 +988,15 @@ function desenharTabela() {
   });
 
   const hoje = hojeISO();
+  const acoesDaDen = new Map();
+  for (const a of acoes) for (const id of a.denuncias || []) { if (!acoesDaDen.has(id)) acoesDaDen.set(id, []); acoesDaDen.get(id).push(a); }
+  const ALVO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/></svg>';
   $('#corpo-tabela').innerHTML = lista.map((d) => {
     const cult = culturasDe(d);
-    return `<tr data-id="${d.id}">
-      <td><div class="prot">${esc(d.protocolo)}</div><div class="fraco">nº ${d.numero ?? ''}</div></td>
+    const as = acoesDaDen.get(d.id) || [];
+    const marcas = as.map((a) => `<span class="marca-acao t-${a.tipo === 'orgao' ? 'orgao' : 'privada'}" title="${esc(`Ação ${a.codigo} · ${a.titulo} (${a.situacao})`)}">${ALVO}Ação ${esc(a.codigo)}</span>`).join(' ');
+    return `<tr data-id="${d.id}" class="${as.length ? `em-acao${as.every((a) => a.tipo === 'orgao') ? ' so-orgao' : ''}` : ''}">
+      <td><div class="prot">${esc(d.protocolo)}</div><div class="fraco">nº ${d.numero ?? ''}</div>${marcas ? `<div>${marcas}</div>` : ''}</td>
       <td style="white-space:nowrap">${dataBR(d.dataRecebimento) || '<span class="fraco">—</span>'}<div class="fraco">${esc(d.formaRecebimento)}</div></td>
       <td>${chip(d.status)}${d.conferir && d.status !== 'A CLASSIFICAR' ? `<div style="margin-top:4px"><span class="marcador aviso">conferir</span></div>` : ''}</td>
       <td class="quebra"><b>${esc(nomeDe(d))}</b>${d.denunciado.empresa && d.denunciado.empresa !== nomeDe(d) ? `<div class="fraco quebra">${esc(d.denunciado.empresa)}</div>` : ''}</td>
@@ -965,7 +1005,7 @@ function desenharTabela() {
       <td class="quebra">${esc(nomesOrgaos(d).join(', '))}${d.operacao ? `<div class="fraco quebra">${esc(d.operacao)}</div>` : ''}${parceirosDe(d).length ? `<div class="fraco quebra">Parceiros: ${esc(parceirosDe(d).map((x) => x.parceiro || '?').join(', '))}</div>` : ''}</td>
     </tr>`;
   }).join('') || `<tr><td colspan="${COLUNAS_LISTA.length}"><div class="vazio">Nenhuma denúncia encontrada com esses filtros.</div></td></tr>`;
-  $('#rodape-tabela').textContent = `${lista.length} de ${denuncias.length} denúncias · clique no cabeçalho para ordenar · Ctrl+clique nas situações para combinar várias`;
+  $('#rodape-tabela').innerHTML = `${lista.length} de ${denuncias.length} denúncias${ajuda('Clique no cabeçalho de uma coluna para ordenar. Ctrl+clique nas situações para combinar várias. A marca “Ação” mostra que a denúncia faz parte de uma ação (roxo: investigação privada; azul: órgão público).')}`;
 }
 
 // =====================================================================
@@ -978,8 +1018,10 @@ function pôr(obj, caminho, v) {
   ks.reduce((o, k) => o[k], obj)[ult] = v;
 }
 
-function campo(rotulo, caminho, { tipo = 'text', sugestoes, classe = '', dica, linhas, opcoes, attrs = '' } = {}) {
+function campo(rotulo, caminho, { tipo = 'text', sugestoes, classe = '', dica, linhas, opcoes, attrs = '', ph, ajuda: aj } = {}) {
   const v = pegar(ficha.d, caminho) ?? '';
+  if (ph) attrs += ` placeholder="${esc(ph)}"`;
+  if (aj) rotulo += ajuda(aj);
   let ctl;
   if (tipo === 'textarea') ctl = `<textarea data-c="${caminho}" rows="${linhas || 3}" ${attrs}>${esc(v)}</textarea>`;
   else if (tipo === 'select') ctl = `<select data-c="${caminho}" ${attrs}>${opcoes.map((o) => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o || '—')}</option>`).join('')}${v && !opcoes.includes(v) ? `<option selected>${esc(v)}</option>` : ''}</select>`;
@@ -1046,32 +1088,31 @@ function telaFicha(p, existente) {
 
 
   p.innerHTML = cabecalho(nova ? 'Nova denúncia' : `Denúncia ${esc(d.protocolo)}`,
-    nova ? 'O protocolo e o número geral são gerados automaticamente.' : `Nº geral ${d.numero} · registrada em ${dataBR(d.dataRecebimento) || '—'} · última alteração ${new Date(d.atualizadoEm).toLocaleString('pt-BR')}`,
+    nova ? '' : `Nº ${d.numero} · alterada em ${new Date(d.atualizadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`,
     `<button class="btn" id="f-voltar">${ICONE.voltar}Voltar</button>`) + `
   <div class="conteudo">
   <div class="ficha">
     <div class="ficha-col" id="form-ficha">
-      ${d.conferir || d.status === 'A CLASSIFICAR' ? `<div class="aviso-conferir">${ICONE.alerta}<div>Esta denúncia veio da planilha ${d.status === 'A CLASSIFICAR' ? 'sem cor de situação' : 'com uma cor parecida, mas diferente da legenda'}. Confira a situação abaixo e salve para tirar este aviso.</div></div>` : ''}
+      ${d.conferir || d.status === 'A CLASSIFICAR' ? `<div class="aviso-conferir">${ICONE.alerta}<div>Veio da planilha ${d.status === 'A CLASSIFICAR' ? 'sem cor de situação' : 'com cor fora da legenda'}. Confira a situação e salve.</div></div>` : ''}
       <section class="cartao ficha-topo">
         <div><div class="campo"><span>Protocolo</span></div><div class="prot-grande">${esc(d.protocolo)}</div></div>
-        <label class="campo"><span>Situação</span>
+        <label class="campo"><span>Situação${ajuda(st.desc, 'desc-status')}</span>
           <select data-c="status" class="situacao-sel" id="sel-status" style="background:${st.cor};color:${st.texto}">${M.STATUS.map((s) => `<option value="${esc(s.id)}" data-cor="${esc(s.cor)}" ${s.id === d.status ? 'selected' : ''}>${esc(s.id)}</option>`).join('')}</select>
         </label>
-        <div class="dica" id="desc-status" style="color:var(--texto-2);font-size:13px;flex:1;min-width:200px">${esc(st.desc)}</div>
       </section>
 
       <section class="cartao"><h3>1 · Recebimento</h3><div class="corpo grade g4">
         ${campo('Ano', 'ano', { tipo: 'number', attrs: 'min="2000" max="2100"' })}
-        ${campo('Protocolo interno', 'protocolo', { dica: 'Formato 001/26' })}
+        ${campo('Protocolo interno', 'protocolo', { ph: '001/26' })}
         ${campo('Data de recebimento', 'dataRecebimento', { tipo: 'date' })}
         ${campo('Forma de recebimento', 'formaRecebimento', { sugestoes: 'formas' })}
-        ${campo('Código do denunciante', 'codigoDenunciante', { dica: 'Identificação interna (ex.: 6 - V)' })}
-        ${campo('Vínculo com denúncias anteriores', 'vinculos', { classe: 'ocupa2', dica: 'Protocolos separados por | (ex.: 032/20 | 040/20)' })}
+        ${campo('Código do denunciante', 'codigoDenunciante', { ph: '6 - V', ajuda: 'Identificação interna de quem fez a denúncia.' })}
+        ${campo('Vínculo com denúncias anteriores', 'vinculos', { classe: 'ocupa2', ph: '032/20 | 040/20', ajuda: 'Protocolos de denúncias anteriores ligadas a esta, separados por | (ex.: 032/20 | 040/20). Ao lado aparece um botão para abrir cada uma.' })}
         <div class="campo" id="vinculos-links" style="justify-content:flex-end"></div>
         <div class="campo ocupa-tudo"><span>Culturas envolvidas</span><div class="alternavel">
           ${M.CULTURAS.map((c) => `<label><input type="checkbox" data-c="culturas.${c.id}" ${d.culturas[c.id] ? 'checked' : ''}>${c.nome}</label>`).join('')}
         </div></div>
-        ${campo('Outras culturas', 'culturas.outras', { sugestoes: 'outras', dica: 'Ex.: Tabaco, Feijão' })}
+        ${campo('Outras culturas', 'culturas.outras', { sugestoes: 'outras', ph: 'Tabaco, Feijão' })}
         ${campo('Espécie / cultivar / preço por kg', 'cultivar', { classe: 'ocupa2' })}
       </div></section>
 
@@ -1082,21 +1123,21 @@ function telaFicha(p, existente) {
         ${campo('CPF', 'denunciado.cpf', { attrs: 'data-doc="cpf" placeholder="000.000.000-00"', dica: '' })}
         ${campo('CNPJ', 'denunciado.cnpj', { attrs: 'data-doc="cnpj" placeholder="00.000.000/0000-00"', dica: '' })}
         <label class="campo"><span>Coordenadas</span><div class="entrada-com-botao"><input data-c="denunciado.coordenadas" value="${esc(d.denunciado.coordenadas)}" placeholder="28°02'20.5&quot;S 54°19'15.1&quot;W"><button class="btn" type="button" id="btn-mapa" title="Abrir no Google Maps">${ICONE.mapa}</button></div><span class="dica" id="coord-dica"></span></label>
-        <div class="campo ocupa2"><span>Município(s) — lista oficial do IBGE</span>
-          <div class="mun-caixa" id="mun-caixa"><span id="mun-chips"></span><input id="mun-busca" placeholder="Digite o nome e escolha na lista…" autocomplete="off"></div>
+        <div class="campo ocupa2"><span>Município(s)${ajuda('Escolha na lista oficial do IBGE. Distrito, linha ou comunidade vão em “Localidade”.')}</span>
+          <div class="mun-caixa" id="mun-caixa"><span id="mun-chips"></span><input id="mun-busca" placeholder="Digite e escolha na lista…" autocomplete="off"></div>
           <span class="dica" id="mun-dica"></span></div>
-        ${campo('Localidade / distrito', 'denunciado.localidade', { dica: 'Distrito, linha, comunidade ou interior' })}
+        ${campo('Localidade / distrito', 'denunciado.localidade', { ph: 'Distrito, linha, comunidade…' })}
         ${campo('Endereço / referência', 'denunciado.endereco', { tipo: 'textarea', classe: 'ocupa2', linhas: 2 })}
         <label class="campo"><span>Rede social / links</span><textarea data-c="denunciado.redeSocial" rows="2">${esc(d.denunciado.redeSocial)}</textarea><span class="dica" id="links-rede"></span></label>
       </div></section>
 
-      <section class="cartao"><h3>3 · Parceiros fiscalizadores <small>${esc(ativosDe('parceiros').join(', '))}${ehAdmin() ? ' · <a href="#" class="ir-cadastros">editar lista</a>' : ''}</small></h3><div class="corpo">
+      <section class="cartao"><h3>3 · Parceiros fiscalizadores ${ehAdmin() ? '<small><a href="#" class="ir-cadastros">editar lista</a></small>' : ''}</h3><div class="corpo">
         <div id="lista-parceiros" class="lista-blocos"></div>
         <button class="btn" type="button" id="btn-add-parceiros">${ICONE.mais}Adicionar parceiro</button>
       </div></section>
 
-      <section class="cartao"><h3>4 · Órgãos fiscalizadores <small>${esc(ativosDe('orgaos').join(', '))}${ehAdmin() ? ' · <a href="#" class="ir-cadastros">editar lista</a>' : ''}</small></h3><div class="corpo">
-        <div class="grade g3" style="margin-bottom:14px">${campo('Operação', 'operacao', { sugestoes: 'operacoes', dica: 'Ex.: Semente Segura III' })}</div>
+      <section class="cartao"><h3>4 · Órgãos fiscalizadores ${ehAdmin() ? '<small><a href="#" class="ir-cadastros">editar lista</a></small>' : ''}</h3><div class="corpo">
+        <div class="grade g3" style="margin-bottom:14px">${campo('Operação', 'operacao', { sugestoes: 'operacoes', ph: 'Semente Segura III' })}</div>
         <div id="lista-orgaos" class="lista-blocos"></div>
         <button class="btn" type="button" id="btn-add-orgaos">${ICONE.mais}Adicionar órgão</button>
       </div></section>
@@ -1116,8 +1157,8 @@ function telaFicha(p, existente) {
     </div>
 
     <aside class="lateral-ficha">
-      <section class="cartao"><h3>Pronta para envio?</h3><div class="corpo" id="painel-checklist"></div></section>
-      <section class="cartao"><h3>Possíveis ligações <small id="n-ligacoes"></small></h3><div class="corpo" id="painel-ligacoes"></div></section>
+      <section class="cartao"><h3>Pronta para envio?${ajuda('Com tudo preenchido, a denúncia pode ser marcada como VÁLIDA e enviada. Faltando itens, costuma ficar como NÃO ENVIADA ou INVESTIGAR.')}</h3><div class="corpo" id="painel-checklist"></div></section>
+      <section class="cartao"><h3>Possíveis ligações${ajuda('Outras denúncias com o mesmo CNPJ, CPF, telefone, nome, empresa ou local.')} <small id="n-ligacoes"></small></h3><div class="corpo" id="painel-ligacoes"></div></section>
       ${nova ? '' : cartaoAcoesDaDenuncia(d)}
       ${nova ? '' : `<section class="cartao"><h3>Histórico</h3><div class="corpo"><ul class="historico">${(d.historico || []).slice().reverse().map((h) => `<li><time>${new Date(h.quando).toLocaleString('pt-BR')} · ${esc(h.usuario || '')}</time>${esc(h.texto)}</li>`).join('')}</ul></div></section>`}
     </aside>
@@ -1145,8 +1186,8 @@ function telaFicha(p, existente) {
     return `<div class="bloco-item" data-i="${i}">
       <div class="bloco-topo"><span class="num-bloco">${i + 1}</span>${sel}<button type="button" class="btn pequeno perigo tirar-bloco" title="Remover este ${t.um}">Remover</button></div>
       <div class="grade g3">
-        ${campo(t.rotProt, pre + 'protocolo', lista === 'orgaos' ? { dica: 'Ex.: 21210.002230/2022-21' } : {})}
-        ${campo('Datas de envio', pre + 'datasEnvio', { dica: 'Use dd/mm/aaaa' })}
+        ${campo(t.rotProt, pre + 'protocolo', lista === 'orgaos' ? { ph: '21210.002230/2022-21' } : {})}
+        ${campo('Datas de envio', pre + 'datasEnvio', { ph: 'dd/mm/aaaa' })}
         ${campo(t.rotSit, pre + 'situacao', { tipo: 'select', opcoes: ['', ...M.SITUACAO_ORGAO] })}
         ${campo('Data de retorno', pre + 'dataRetorno', { tipo: 'date' })}
         ${campo('Resumo do retorno', pre + 'resumo', { sugestoes: 'resumos' })}
@@ -1211,7 +1252,7 @@ function telaFicha(p, existente) {
     if (el.dataset.c === 'status') {
       const s = statusInfo(v);
       el.style.background = s.cor; el.style.color = s.texto;
-      $('#desc-status').textContent = s.desc;
+      $('#desc-status').dataset.ajuda = s.desc;
     }
     atualizarLaterais();
   });
@@ -1325,14 +1366,13 @@ function atualizarLaterais() {
     const ck = M.checklist(d);
     const ok = ck.filter((c) => c.ok).length;
     $('#painel-checklist').innerHTML = `<div class="progresso"><div style="width:${(ok / ck.length) * 100}%"></div></div>
-      <ul class="checklist">${ck.map((c) => `<li>${c.ok ? ICONE.ok : ICONE.falta}${esc(c.item)}</li>`).join('')}</ul>
-      <div class="dica" style="margin-top:10px;color:var(--texto-3);font-size:12px">${ok === ck.length ? 'Tudo preenchido: a denúncia pode ser marcada como VÁLIDA e enviada.' : `Faltam ${ck.length - ok} item(ns). Sem eles a denúncia costuma ficar como NÃO ENVIADA ou INVESTIGAR.`}</div>`;
+      <ul class="checklist">${ck.map((c) => `<li>${c.ok ? ICONE.ok : ICONE.falta}${esc(c.item)}</li>`).join('')}</ul>`;
 
     const lig = ligacoesDe(d);
     $('#n-ligacoes').textContent = lig.length ? lig.length : '';
     $('#painel-ligacoes').innerHTML = lig.length
       ? lig.slice(0, 15).map((x) => `<div class="ligacao" data-abrir="${x.d.id}"><div class="l1"><b>${esc(x.d.protocolo)}</b>${chip(x.d.status, '')}<span class="por">${esc(x.por.join(', '))}</span></div><div class="l2">${esc(nomeDe(x.d))}${x.d.denunciado.municipio ? ' · ' + esc(x.d.denunciado.municipio) : ''}</div></div>`).join('')
-      : '<div class="vazio" style="padding:6px">Nenhuma outra denúncia com o mesmo CNPJ, telefone, nome, empresa ou local.</div>';
+      : '<div class="vazio" style="padding:6px">Nenhuma ligação encontrada.</div>';
     $$('#painel-ligacoes [data-abrir]').forEach((el) => el.addEventListener('click', () => { telaAnteriorAFicha = 'lista'; ir('ficha', el.dataset.abrir); }));
 
     const c = M.lerCoordenadas(d.denunciado.coordenadas);
@@ -1394,7 +1434,7 @@ function telaMapa(p) {
   }).filter(Boolean);
   const nSede = comCoord.filter((x) => x.sede).length;
   const temFiltro = lista.length !== denuncias.length;
-  p.innerHTML = cabecalho('Mapa das denúncias', `${comCoord.length - nSede} pelas coordenadas + ${nSede} na sede do município (círculo vazado)${temFiltro ? ` (de ${lista.length} filtradas na lista)` : ` de ${denuncias.length}`} · o mapa de fundo precisa de internet`,
+  p.innerHTML = cabecalho('Mapa das denúncias' + ajuda(`Círculo cheio: pelas coordenadas (${comCoord.length - nSede}). Círculo vazado: sem coordenada, na sede do município (${nSede}). O mapa de fundo precisa de internet.`), `${comCoord.length} no mapa de ${temFiltro ? `${lista.length} filtradas` : denuncias.length}`,
     temFiltro ? '<button class="btn" id="m-limpar">Mostrar todas</button>' : '') + `
   <div class="conteudo">
     <div class="legenda-mapa">${M.STATUS.filter((s) => comCoord.some((x) => x.d.status === s.id)).map((s) => chip(s.id)).join('')}</div>
@@ -1429,19 +1469,16 @@ async function telaConfig(p) {
   const est = await chamar('estado');
   const admin = ehAdmin();
   const soAdmin = '<p class="so-admin">Somente o administrador pode fazer isto.</p>';
-  p.innerHTML = cabecalho('Dados e backup', `Os dados ficam criptografados em: ${esc(est.pasta)}`) + `
+  p.innerHTML = cabecalho('Dados e backup' + ajuda(`Os dados ficam criptografados em: ${est.pasta}`), '') + `
   <div class="conteudo">
     <div class="painel-grade">
-      <section class="cartao c6"><h3>${ICONE.excel} Importar a planilha antiga</h3><div class="corpo">
-        <p class="explica">Lê o arquivo <b>00_Protocolo_Denúncias.xlsx</b> (com ou sem senha). A <b>cor</b> de cada protocolo vira a <b>situação</b>, conforme a aba “Legenda cores”. Protocolos sem cor entram como <b>A CLASSIFICAR</b> para vocês revisarem.</p>
+      <section class="cartao c6"><h3>${ICONE.excel} Importar a planilha antiga${ajuda('Lê o arquivo 00_Protocolo_Denúncias.xlsx (com ou sem senha). A cor de cada protocolo vira a situação, conforme a aba “Legenda cores”. Protocolos sem cor entram como A CLASSIFICAR.')}</h3><div class="corpo">
         ${admin ? '<button class="btn primario" id="c-importar">Escolher planilha…</button>' : soAdmin}
       </div></section>
-      <section class="cartao c6"><h3>${ICONE.excel} Exportar para Excel</h3><div class="corpo">
-        <p class="explica">Gera uma planilha com todas as denúncias, com a situação escrita e pintada. Útil para relatórios ou para guardar uma cópia fora do sistema. <b>Atenção:</b> o arquivo exportado não tem senha.</p>
+      <section class="cartao c6"><h3>${ICONE.excel} Exportar para Excel${ajuda('Gera uma planilha com todas as denúncias, com a situação escrita e pintada. Atenção: o arquivo exportado não tem senha.')}</h3><div class="corpo">
         <button class="btn" id="c-exportar">Exportar tudo…</button>
       </div></section>
-      <section class="cartao c6"><h3>Cópias de segurança</h3><div class="corpo">
-        <p class="explica">O sistema faz uma cópia automática por dia (guarda as últimas 60) e também antes de importar, excluir, padronizar ou restaurar. Recomendado: copiar a pasta dos dados de vez em quando para um pendrive ou nuvem.</p>
+      <section class="cartao c6"><h3>Cópias de segurança${ajuda('Uma cópia automática por dia (guarda as últimas 60) e outra antes de importar, excluir, padronizar ou restaurar. De vez em quando, copie a pasta dos dados para um pendrive ou nuvem.')}</h3><div class="corpo">
         <div class="linha-botoes"><button class="btn" id="c-backup">Fazer cópia agora</button><button class="btn" id="c-pasta">Abrir pasta dos dados</button>${admin ? '<button class="btn" id="c-restaurar">Restaurar uma cópia…</button>' : ''}</div>
       </div></section>
       <section class="cartao c6"><h3>Minha senha <small>${esc(usuario.nome)} · ${esc(usuario.login)}</small></h3><div class="corpo">
@@ -1452,12 +1489,12 @@ async function telaConfig(p) {
           <div><button class="btn" id="c-senha" type="submit">Trocar minha senha</button></div>
         </form>
       </div></section>
-      <section class="cartao c12"><h3>Programa</h3><div class="corpo linha-botoes">
-        <p class="explica" style="margin:0;flex:1">Versão instalada: <b>${esc(est.versao)}</b>. O programa procura versões novas sozinho ao entrar; quando houver, aparece “Nova versão” no canto inferior esquerdo. Atualizar não mexe nas denúncias.</p>
+      <section class="cartao c12"><h3>Programa${ajuda('O programa procura versões novas sozinho ao entrar; quando houver, aparece “Nova versão” no canto inferior esquerdo. Atualizar não mexe nas denúncias.')}</h3><div class="corpo linha-botoes">
+        <p class="explica" style="margin:0;flex:1">Versão instalada: <b>${esc(est.versao)}</b></p>
         <button class="btn" id="c-atualizacao">Procurar atualização</button>
       </div></section>
-      <section class="cartao c12"><h3>Sons</h3><div class="corpo linha-botoes">
-        <p class="explica" style="margin:0;flex:1">Um som curto e discreto ao salvar uma denúncia e ao protocolar uma denúncia nova. Vale só para este computador.</p>
+      <section class="cartao c12"><h3>Sons${ajuda('Um som curto ao salvar e ao protocolar uma denúncia nova. Vale só para este computador.')}</h3><div class="corpo linha-botoes">
+        <p class="explica" style="margin:0;flex:1"></p>
         <label class="interruptor"><input type="checkbox" id="c-sons" ${Vida.somLigado() ? 'checked' : ''}><span class="trilho-int"></span>Sons ligados</label>
       </div></section>
       <section class="cartao c12"><h3>Significado das situações</h3><div class="corpo">
@@ -1643,9 +1680,9 @@ function telaCadastros(p) {
       ${admin ? `<button class="btn primario cad-novo" data-tipo="${tipo}" style="margin-top:12px">${ICONE.mais}Novo ${info.um}</button>` : ''}
     </div></section>`;
   };
-  p.innerHTML = cabecalho('Órgãos e parceiros', admin
-    ? 'Os nomes cadastrados aqui aparecem para escolher nos blocos da ficha. Desativado: some da lista para novas denúncias, mas continua nas antigas.'
-    : 'Contatos dos órgãos e parceiros fiscalizadores. Somente o administrador altera estas listas.') + `
+  p.innerHTML = cabecalho('Órgãos e parceiros' + ajuda(admin
+    ? 'Os nomes cadastrados aqui aparecem para escolher na ficha da denúncia. Desativado: some da lista para novas denúncias, mas continua nas antigas.'
+    : 'Contatos dos órgãos e parceiros fiscalizadores. Somente o administrador altera estas listas.'), '') + `
   <div class="conteudo"><div class="painel-grade">${cartao('orgaos')}${cartao('parceiros')}</div></div>`;
 
   const depois = async (cad, msg) => {
@@ -1690,14 +1727,14 @@ async function editarCadastro(tipo, item, depois) {
     titulo: item ? `Editar ${item.nome}` : `Novo ${info.um}`,
     largura: 640,
     html: `<div class="grade g2">
-      ${c('Nome (como aparece na ficha)', 'nome', { ph: info.ex, attrs: 'maxlength="40"', dica: usos ? `Se mudar, o nome é trocado nas ${usos} denúncia(s) que usam ${esc(item.nome)}.` : 'Curto: sigla ou nome conhecido' })}
+      ${c('Nome (como aparece na ficha)', 'nome', { ph: info.ex, attrs: 'maxlength="40"', dica: usos ? `Se mudar, o nome é trocado nas ${usos} denúncia(s) que usam ${esc(item.nome)}.` : '' })}
       ${c('Nome completo', 'nomeCompleto', { ph: info.exCompleto })}
       ${c('Pessoa de contato', 'contato')}
       ${c('Telefone', 'telefone', { attrs: 'inputmode="tel"' })}
       ${c('E-mail', 'email', { attrs: 'type="email"' })}
       ${c('Site', 'site', { ph: 'www.exemplo.gov.br' })}
       ${c('Endereço', 'endereco', { area: true, classe: 'ocupa2' })}
-      ${c('Observação', 'observacao', { area: true, classe: 'ocupa2', dica: 'Ex.: como enviar a denúncia, prazos, quem procurar' })}
+      ${c('Observação', 'observacao', { area: true, classe: 'ocupa2' })}
     </div>`,
     botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: item ? 'Salvar' : `Cadastrar ${info.um}`, valor: true, classe: 'primario' }],
     validar: async (campos) => {
@@ -1712,7 +1749,7 @@ async function telaUsuarios(p) {
   let lista;
   try { lista = await chamar('listarUsuarios'); } catch (err) { avisar(err.message, true); return; }
   const ordenados = lista.slice().sort((a, b) => (b.ativo - a.ativo) || a.nome.localeCompare(b.nome, 'pt-BR'));
-  p.innerHTML = cabecalho('Usuários', 'Cada pessoa entra com o seu usuário e senha. O histórico das denúncias mostra quem fez cada alteração.') + `
+  p.innerHTML = cabecalho('Usuários' + ajuda('Cada pessoa entra com o seu usuário e senha. O histórico das denúncias mostra quem fez cada alteração.'), '') + `
   <div class="conteudo">
     <div class="painel-grade">
       <section class="cartao c8"><h3>Pessoas com acesso <small>${lista.filter((u) => u.ativo).length} ativa(s)</small></h3>
@@ -1732,19 +1769,18 @@ async function telaUsuarios(p) {
       <section class="cartao c4"><h3>Novo usuário</h3><div class="corpo">
         <form id="form-novo-usuario" class="grade" autocomplete="off">
           <label class="campo"><span>Nome</span><input name="nome" placeholder="Ex.: Maria Silva"></label>
-          <label class="campo"><span>Usuário (para entrar)</span><input name="login" placeholder="Ex.: maria" autocapitalize="off" spellcheck="false"><span class="dica">Letras e números, sem espaços</span></label>
+          <label class="campo"><span>Usuário (para entrar)${ajuda('Letras e números, sem espaços.')}</span><input name="login" placeholder="Ex.: maria" autocapitalize="off" spellcheck="false"></label>
           <div class="campo"><span>Perfil</span>
             <div class="perfis">
               <label class="perfil-opcao"><input type="radio" name="perfil" value="editor" checked><div><b>Editor</b><small>Registra, edita e padroniza denúncias.</small></div></label>
-              <label class="perfil-opcao"><input type="radio" name="perfil" value="admin"><div><b>Administrador</b><small>Tudo do editor + exclui denúncias, importa a planilha, restaura cópias e cuida dos usuários.</small></div></label>
+              <label class="perfil-opcao"><input type="radio" name="perfil" value="admin"><div><b>Administrador</b><small>Tudo do editor, mais excluir, importar, restaurar e cuidar dos usuários.</small></div></label>
             </div></div>
-          <label class="campo"><span>Senha provisória</span><div class="entrada-com-botao"><input name="senha" class="mono"><button class="btn" type="button" id="u-gerar" title="Gerar outra">Gerar</button></div>
-            <span class="dica">Passe para a pessoa. Ela escolhe a própria senha no primeiro acesso.</span></label>
+          <label class="campo"><span>Senha provisória${ajuda('Passe para a pessoa. Ela escolhe a própria senha no primeiro acesso.')}</span><div class="entrada-com-botao"><input name="senha" class="mono"><button class="btn" type="button" id="u-gerar" title="Gerar outra">Gerar</button></div></label>
           <div><button class="btn primario" type="submit" id="u-criar">${ICONE.mais}Criar usuário</button></div>
         </form>
       </div></section>
-      <section class="cartao c12"><h3>Código de recuperação do administrador</h3><div class="corpo linha-botoes">
-        <p class="explica" style="margin:0;flex:1">Se um administrador esquecer a senha, o código impresso na configuração permite escolher uma nova (tela de entrada → “Esqueci a senha”). Perdeu o papel? Gere um novo: o anterior deixa de valer.</p>
+      <section class="cartao c12"><h3>Código de recuperação do administrador${ajuda('Se um administrador esquecer a senha, o código impresso permite escolher uma nova (tela de entrada → “Esqueci a senha”). Perdeu o papel? Gere um novo: o anterior deixa de valer.')}</h3><div class="corpo linha-botoes">
+        <p class="explica" style="margin:0;flex:1"></p>
         <button class="btn" id="u-codigo">Gerar novo código…</button>
       </div></section>
     </div>
@@ -1926,7 +1962,7 @@ function telaPadronizar(p, aba = 'municipios') {
     ['infratores', 'Infratores', pend.infratores.length],
     ['documentos', 'CPF/CNPJ/telefone no nome', pend.documentos.length],
   ];
-  p.innerHTML = cabecalho('Padronizar nomes', 'Nada muda sem a sua confirmação. Antes de cada aplicação é feita uma cópia de segurança, e a grafia antiga fica registrada no histórico de cada denúncia.') + `
+  p.innerHTML = cabecalho('Padronizar nomes' + ajuda('Nada muda sem a sua confirmação. Antes de cada aplicação é feita uma cópia de segurança, e a grafia antiga fica registrada no histórico de cada denúncia.'), '') + `
   <div class="conteudo">
     <div class="abas">${abas.map(([id, r, n]) => `<button class="aba ${id === aba ? 'ativa' : ''}" data-aba="${id}">${r}<span class="contador-aba ${n ? '' : 'zero'}">${n}</span></button>`).join('')}</div>
     <div id="corpo-aba"></div>
@@ -1939,11 +1975,9 @@ function telaPadronizar(p, aba = 'municipios') {
     const nExatos = exatos.reduce((s, x) => s + x.ds.length, 0);
     corpo.innerHTML = `
       ${!nMun ? '<div class="cartao"><div class="vazio">Todos os municípios estão padronizados pela lista oficial do IBGE. 🎉</div></div>' : ''}
-      ${exatos.length ? `<section class="cartao bloco"><h3>Iguais à lista oficial <small>${nExatos} denúncia(s)</small></h3><div class="corpo">
-        <p class="explica">Só muda acento, maiúscula ou o “/RS”. Ex.: ${exatos.slice(0, 3).map((x) => `“${esc(x.texto)}” → <b>${esc(Padronizar.textoMunicipios(x.analise.municipios))}</b>`).join(', ')}.</p>
+      ${exatos.length ? `<section class="cartao bloco"><h3>Iguais à lista oficial${ajuda(`Só muda acento, maiúscula ou o “/RS”. Ex.: ${exatos.slice(0, 3).map((x) => `“${x.texto}” → ${Padronizar.textoMunicipios(x.analise.municipios)}`).join(', ')}.`)} <small>${nExatos} denúncia(s)</small></h3><div class="corpo">
         <button class="btn primario" id="pz-exatos">Padronizar estas ${nExatos}</button></div></section>` : ''}
-      ${revisar.length ? `<section class="cartao bloco"><h3>Para revisar <small>${revisar.length} grafia(s)</small></h3><div class="corpo">
-        <p class="explica">Confira a sugestão. Use × para tirar um município errado e o campo ao lado para incluir outro. O que não for município (distrito, linha, comunidade) vai para “Localidade”.</p>
+      ${revisar.length ? `<section class="cartao bloco"><h3>Para revisar${ajuda('Confira a sugestão. Use × para tirar um município errado e o campo ao lado para incluir outro. O que não for município (distrito, linha, comunidade) vai para “Localidade”.')} <small>${revisar.length} grafia(s)</small></h3><div class="corpo">
         <table class="tabela tabela-pz"><thead><tr><th>Como estava</th><th>Sugestão (lista oficial)</th><th>Localidade</th><th></th></tr></thead><tbody>
         ${revisar.map((x, i) => {
           const [rot, cls] = ROTULO_TIPO_MUN[x.analise ? x.analise.tipo : 'nao'];
@@ -1954,8 +1988,7 @@ function telaPadronizar(p, aba = 'municipios') {
             <td class="acoes-linha"><button class="btn pequeno primario aplicar">Aplicar</button><button class="btn pequeno ign" title="Deixar como está e não mostrar mais">Manter</button></td>
           </tr>`;
         }).join('')}</tbody></table></div></section>` : ''}
-      ${pend.porLocal.length ? `<section class="cartao bloco"><h3>Sem município, mas com coordenadas <small>${pend.porLocal.length}</small></h3><div class="corpo">
-        <p class="explica">Sugestão pela <b>sede de município mais próxima</b> das coordenadas. Confira: perto da divisa, a sede mais próxima pode ser de outro município.</p>
+      ${pend.porLocal.length ? `<section class="cartao bloco"><h3>Sem município, mas com coordenadas${ajuda('Sugestão pela sede de município mais próxima das coordenadas. Confira: perto da divisa, a sede mais próxima pode ser de outro município.')} <small>${pend.porLocal.length}</small></h3><div class="corpo">
         <table class="tabela tabela-pz"><thead><tr><th>Denúncia</th><th>Coordenadas</th><th>Sugestão</th><th></th></tr></thead><tbody>
         ${pend.porLocal.map((x, i) => `<tr data-l="${i}"><td><b>${esc(x.d.protocolo)}</b><div class="fraco">${esc(nomeDe(x.d))}</div></td><td class="fraco">${esc(x.d.denunciado.coordenadas.slice(0, 60))}</td>
           <td><b>${esc(Padronizar.rotuloMunicipio(x.m))}</b><div class="fraco">sede a ${x.km.toFixed(0)} km</div></td>
@@ -2017,7 +2050,7 @@ function telaPadronizar(p, aba = 'municipios') {
       ${exatosG.length ? `<div class="aviso-conferir" style="margin-bottom:14px;background:var(--marca-clara);color:var(--marca-escura);border-color:#bcdccd">
         ${exatosG.length} grupo(s) só diferem em acento, maiúscula ou pontuação.
         <button class="btn pequeno primario" id="pz-g-exatos" style="margin-left:auto">Unificar estes ${exatosG.length} usando a sugestão</button></div>` : ''}
-      <p class="explica">${tipo === 'infrator' ? 'Só a parte do nome é trocada. O que vem depois (ex.: “ - CPF …”, “(apelido)”) continua igual. ' : ''}Desmarque uma grafia se ela for de outra ${tipo === 'empresa' ? 'empresa' : 'pessoa'}. Nomes de pessoas nunca são unificados automaticamente.</p>
+      ${grupos.length ? `<p class="explica">Desmarque uma grafia se ela for de outra ${tipo === 'empresa' ? 'empresa' : 'pessoa'}.${ajuda(`${tipo === 'infrator' ? 'Só a parte do nome é trocada. O que vem depois (ex.: “ - CPF …”, “(apelido)”) continua igual. ' : ''}Nomes de pessoas nunca são unificados automaticamente.`)}</p>` : ''}
       <div class="grupos-pz">${grupos.map((g, i) => `
         <section class="cartao grupo-pz" data-g="${i}">
           <div class="grupo-topo"><span class="marcador ${g.tipo === 'exato' ? '' : 'aviso'}">${esc(g.motivo)}</span></div>
@@ -2080,7 +2113,7 @@ function telaPadronizar(p, aba = 'municipios') {
   if (aba === 'documentos') {
     const docs = pend.documentos;
     corpo.innerHTML = !docs.length ? '<div class="cartao"><div class="vazio">Nenhum CPF, CNPJ ou telefone misturado no nome do infrator.</div></div>' : `
-      <p class="explica">O número sai do nome e vai para o campo certo (CPF, CNPJ ou Contato). Se o campo já tiver outro número, os dois ficam, separados por “|”.</p>
+      <p class="explica">O número sai do nome e vai para o campo certo.${ajuda('Vai para CPF, CNPJ ou Contato. Se o campo já tiver outro número, os dois ficam, separados por “|”.')}</p>
       <section class="cartao"><table class="tabela tabela-pz"><thead><tr><th style="width:30px"><input type="checkbox" id="doc-todos" checked></th><th>Denúncia</th><th>Nome hoje</th><th>Como fica</th></tr></thead><tbody>
       ${docs.map((x, i) => `<tr><td><input type="checkbox" class="doc" data-i="${i}" checked></td><td><b>${esc(x.d.protocolo)}</b></td>
         <td class="fraco">${esc(x.d.denunciado.nome)}</td>
