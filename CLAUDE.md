@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.22**.
+- Versão atual: **1.4.23**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -271,6 +271,10 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
 - 1.4.22: a pedido, **sem efeitos nem blocos coloridos** no destaque: só zoom
   (`zoom` no conteúdo do item, fora o ponto): a etapa destacada 1.12, as
   outras .75. Cores, fundo e hover como antes da 1.4.21.
+- 1.4.23: **animação** da linha do tempo (só movimento, sem cor): o zoom anda
+  (transition de `zoom`, .4s), a linha vertical se desenha ao abrir, as etapas
+  entram uma a uma e a destacada "aproxima" por último (`.lt-entrando` no
+  `ol` por 1,6 s, posto por `ligarDestaqueEtapas`).
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no

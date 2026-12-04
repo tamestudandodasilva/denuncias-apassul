@@ -786,6 +786,9 @@ function destacarEtapa(ol, id) {
 function ligarDestaqueEtapas(ol, id = null, aoMudar = () => {}) {
   if (!ol) return;
   destacarEtapa(ol, id);
+  // ao abrir, a destacada "aproxima" depois que as outras entram
+  ol.classList.add('lt-entrando');
+  setTimeout(() => ol.classList.remove('lt-entrando'), 1600);
   ol.addEventListener('click', (ev) => {
     const li = ev.target.closest('li[data-etapa]');
     if (!li || li.classList.contains('lt-ativa') || ev.target.closest('button, a, [data-acao]')) return;

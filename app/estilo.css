@@ -814,7 +814,7 @@ h3 small a { color: var(--marca); font-weight: 600; }
 
 .linha-tempo { list-style: none; margin: 0; padding: 0 0 0 18px; position: relative; }
 .linha-tempo::before { content: ''; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 2px; background: linear-gradient(var(--marca-clara), #cfe0d7); border-radius: 2px; }
-.linha-tempo li { position: relative; padding: 8px 10px 10px 14px; margin-bottom: 6px; border-radius: 10px; transition: background-color var(--rapido); animation: lt-entra .3s var(--suave) both; animation-delay: calc(var(--i, 0) * 30ms); }
+.linha-tempo li { position: relative; padding: 8px 10px 10px 14px; margin-bottom: 6px; border-radius: 10px; transition: background-color var(--rapido); animation: lt-entra .35s var(--suave) both; animation-delay: calc(var(--i, 0) * 50ms); }
 .linha-tempo li:hover { background: #f4f8f6; }
 .linha-tempo .lt-ponto { position: absolute; left: -18px; top: 13px; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--marca); box-shadow: 0 0 0 3px #fff; }
 .linha-tempo li:last-child .lt-ponto { background: var(--marca); }
@@ -826,6 +826,14 @@ h3 small a { color: var(--marca); font-weight: 600; }
 .linha-tempo:has(> li.lt-ativa) > li:not(.lt-ativa) .lt-ponto { top: 10px; }
 .linha-tempo > li.lt-ativa > :not(.lt-ponto) { zoom: 1.12; }
 .linha-tempo > li.lt-ativa .lt-ponto { top: 15px; }
+/* vida: o zoom anda (ao clicar), a linha se desenha e a mais recente "aproxima" ao abrir */
+.linha-tempo > li > :not(.lt-ponto) { transition: zoom .4s var(--suave); }
+.linha-tempo > li .lt-ponto { transition: top .4s var(--suave); }
+.linha-tempo::before { transform-origin: top; animation: lt-linha .6s var(--suave) both; }
+.linha-tempo.lt-entrando > li.lt-ativa > :not(.lt-ponto) { animation: lt-aproxima .45s var(--suave) both; animation-delay: calc(var(--i, 0) * 50ms + .2s); }
+@keyframes lt-linha { from { transform: scaleY(0); } }
+@keyframes lt-aproxima { from { zoom: .75; } }
+@media (prefers-reduced-motion: reduce) { .linha-tempo::before, .linha-tempo.lt-entrando > li.lt-ativa > * { animation: none; } .linha-tempo > li > *, .linha-tempo > li .lt-ponto { transition: none; } }
 .lt-cabeca { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lt-cabeca time { font-weight: 700; color: var(--marca-escura); font-variant-numeric: tabular-nums; }
 .lt-botoes { margin-left: auto; display: flex; gap: 4px; opacity: 0; transition: opacity var(--rapido); }
