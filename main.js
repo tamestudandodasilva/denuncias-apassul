@@ -132,6 +132,65 @@ const novoIdUsuario = () => 'u' + crypto.randomBytes(6).toString('hex');
 const publico = (u) => ({ id: u.id, login: u.login, nome: u.nome, perfil: u.perfil, trocarSenha: !!u.trocarSenha });
 
 // Ajustes de dados que cada versão nova precisa (rodam uma vez por banco)
+// ---------- Órgãos e parceiros da ação na ficha da denúncia ----------
+// Cada órgão/parceiro da ação vira um bloco nas seções "Órgãos fiscalizadores" e
+// "Parceiros fiscalizadores" de cada denúncia da ação. Bloco criado assim guarda
+// .acoes (ids das ações que o criaram); se a denúncia já tinha o bloco, usa o dela.
+// A situação no órgão acompanha a situação do caso na ação.
+const SIT_DO_BLOCO = { 'FISCALIZADA': 'FISCALIZADA', 'NÃO FISCALIZADA': 'NÃO FISCALIZADA', 'ENVIADA AO ÓRGÃO': 'AGUARDANDO FISCALIZAÇÃO', 'EM INVESTIGAÇÃO': 'AGUARDANDO FISCALIZAÇÃO' };
+const LISTAS_BLOCO = [
+  { lista: 'orgaos', chave: 'orgao', novo: (n) => Modelo.novoOrgao(n), um: 'órgãos fiscalizadores' },
+  { lista: 'parceiros', chave: 'parceiro', novo: (n) => Modelo.novoParceiro(n), um: 'parceiros fiscalizadores' },
+];
+// Bloco que ninguém preencheu à mão (a situação é preenchida pela ação)
+const blocoIntocado = (x, chave) => Object.entries(x).every(([k, v]) => k === chave || k === 'situacao' || k === 'acoes' || !v);
+
+function sincronizarBlocos(d, reg, antes, anotar) {
+  const rot = `Ação ${reg.codigo}`;
+  if (!Array.isArray(d.parceiros)) d.parceiros = Modelo.converterParceiros(d.parceiros);
+  if (!Array.isArray(d.orgaos)) { Object.assign(d, Modelo.converterOrgaos(d.orgao)); delete d.orgao; }
+  const naAcao = (reg.denuncias || []).includes(d.id);
+  const estavaAntes = !!(antes && (antes.denuncias || []).includes(d.id));
+  const caso = naAcao ? (reg.casos[d.id] || {}).situacao : '';
+  const era = estavaAntes && antes.casos && antes.casos[d.id] ? antes.casos[d.id].situacao : null;
+  const sit = SIT_DO_BLOCO[caso] || '';
+  for (const t of LISTAS_BLOCO) {
+    const nomes = naAcao ? (reg[t.lista] || []) : [];
+    for (const nome of nomes) {
+      let x = d[t.lista].find((y) => y[t.chave] === nome);
+      const eraNoBloco = !!(antes && estavaAntes && (antes[t.lista] || []).includes(nome));
+      if (!x) {
+        x = t.novo(nome);
+        x.acoes = [reg.id];
+        x.situacao = sit;
+        d[t.lista].push(x);
+        anotar(d.id, `${nome} incluído nos ${t.um} (pela ${rot})${sit ? `, situação ${sit}` : ''}`);
+        continue;
+      }
+      if (Array.isArray(x.acoes) && !x.acoes.includes(reg.id)) x.acoes.push(reg.id);
+      // situação acompanha: quando o caso muda na ação, ou ao entrar na ação com o bloco sem situação
+      const mudouCaso = era !== null && era !== caso;
+      if (sit && x.situacao !== sit && (mudouCaso || ((!eraNoBloco || !estavaAntes) && !x.situacao))) {
+        const velha = x.situacao;
+        x.situacao = sit;
+        anotar(d.id, `${nome}: situação ${velha || '(vazia)'} → ${sit} (pela ${rot})`);
+      }
+    }
+    // saiu da ação, ou o órgão/parceiro saiu da ação
+    for (const x of d[t.lista].slice()) {
+      if (!Array.isArray(x.acoes) || !x.acoes.includes(reg.id) || nomes.includes(x[t.chave])) continue;
+      x.acoes = x.acoes.filter((id) => id !== reg.id);
+      if (!x.acoes.length && blocoIntocado(x, t.chave)) {
+        d[t.lista].splice(d[t.lista].indexOf(x), 1);
+        anotar(d.id, `${x[t.chave]} retirado dos ${t.um} (saiu da ${rot})`);
+      } else if (!x.acoes.length) {
+        delete x.acoes; // tem coisa escrita à mão: fica como bloco da denúncia
+        anotar(d.id, `${x[t.chave]} continua nos ${t.um} (tem dados preenchidos), mas saiu da ${rot}`);
+      }
+    }
+  }
+}
+
 function migrarDados(b) {
   b.migracoes = b.migracoes || {};
   let mudou = false;
@@ -188,6 +247,23 @@ function migrarDados(b) {
     b.migracoes.orgaosBlocos = true;
     mudou = true;
   }
+  // 1.4.15: órgãos e parceiros das ações já cadastradas entram na ficha das denúncias
+  if (!b.migracoes.blocosDasAcoes && Array.isArray(b.acoes)) {
+    const agora = new Date().toISOString();
+    for (const a of b.acoes) {
+      for (const id of a.denuncias || []) {
+        const d = (b.denuncias || []).find((x) => x.id === id);
+        if (!d) continue;
+        sincronizarBlocos(d, a, null, (_, txt) => {
+          d.historico = d.historico || [];
+          d.historico.push({ quando: agora, usuario: 'Sistema', texto: txt });
+          d.atualizadoEm = agora;
+        });
+      }
+    }
+    b.migracoes.blocosDasAcoes = true;
+    mudou = true;
+  }
   if (!b.migracoes.andamentoRetirado) {
     const agora = new Date().toISOString();
     for (const d of b.denuncias || []) {
@@ -219,7 +295,7 @@ function migrarDados(b) {
 }
 
 function bancoNovo() {
-  return { versao: 2, criadoEm: new Date().toISOString(), denuncias: [], acoes: [], usuarios: [], migracoes: { cpfSeparado: true, orgaos: true, parceirosLista: true, orgaosBlocos: true, andamentoRetirado: true }, cadastros: Modelo.cadastrosPadrao() };
+  return { versao: 2, criadoEm: new Date().toISOString(), denuncias: [], acoes: [], usuarios: [], migracoes: { cpfSeparado: true, orgaos: true, parceirosLista: true, orgaosBlocos: true, andamentoRetirado: true, blocosDasAcoes: true }, cadastros: Modelo.cadastrosPadrao() };
 }
 
 function iniciarSessao(u) {
@@ -274,6 +350,8 @@ ipcMain.handle('entrar', resposta((login, senha) => {
   } catch (err) { contarFalha(err); }
   const u = (banco.banco.usuarios || []).find((x) => x.login === normalizarLogin(login));
   if (!u || !u.ativo) { banco.fechar(); throw Object.assign(new Error('Usuário ou senha incorretos.'), { codigo: 'SENHA' }); }
+  const b0 = banco.banco;
+  if (!(b0.migracoes || {}).blocosDasAcoes && (b0.acoes || []).length) banco.backup('antes-orgaos-das-acoes');
   if (migrarDados(banco.banco)) banco.gravar();
   return iniciarSessao(u);
 }));
@@ -642,6 +720,11 @@ function refletirNasDenuncias(antes, reg, mudarSituacao, agora) {
       if (ja.has(id)) continue;
       anotar(id, `${rot} · etapa de ${dataBRm(e.data)}: ${e.descricao}${e.quem ? ` (${e.quem})` : ''}`);
     }
+  }
+  // órgãos e parceiros da ação na ficha de cada denúncia (as que estão e as que saíram)
+  for (const id of new Set([...antesDens, ...agoraDens])) {
+    const d = banco.banco.denuncias.find((x) => x.id === id);
+    if (d) sincronizarBlocos(d, reg, antes, anotar);
   }
   for (const [id, status] of Object.entries(mudarSituacao || {})) {
     if (!agoraDens.has(id) || !Modelo.STATUS.some((s) => s.id === status)) continue;

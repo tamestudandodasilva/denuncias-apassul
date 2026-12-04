@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.14**.
+- Versão atual: **1.4.15**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -22,6 +22,13 @@ denúncias de sementes piratas da APASSUL. Tudo em português.
 4. Pouca poluição visual: nada de textos de ajuda longos na tela. O contexto
    essencial fica num botão (?) que abre um balão (função `ajuda(texto)` em
    `app/tela.js`). Exemplos de preenchimento vão como placeholder dentro do campo.
+
+## Pontos de volta (códigos que eu combino com você)
+- **ante10**: etiqueta git `ante10`. Visual das fichas como era antes da
+  revisão em duas colunas da 1.4.15 (já com os órgãos/parceiros da ação na
+  ficha da denúncia). Se eu disser "volte para ante10", restaurar o visual
+  desse ponto (app/acoes.js, app/tela.js, app/estilo.css), sem perder o que
+  veio depois e não for visual, e mostrar antes de lançar.
 
 ## Estrutura
 - `inicio.js` carrega `main.js`: canais IPC envolvidos em `resposta()`,
@@ -155,6 +162,17 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   embaixo da etapa (ação e linha do tempo da denúncia; clique abre o
   visualizador, `Anexos.abrir`), na seção Anexos com "Etapa dd/mm" e no PDF
   embaixo da etapa (clicáveis). Etapa apagada: os anexos ficam como gerais.
+- 1.4.15: **órgãos e parceiros da ação entram na ficha da denúncia**
+  (seções Órgãos/Parceiros fiscalizadores), `sincronizarBlocos()` no main.js,
+  chamado ao salvar a ação. Bloco criado pela ação guarda `.acoes` (ids);
+  se a denúncia já tinha o bloco, usa o dela (sem marca). A situação no
+  órgão acompanha o caso: Fiscalizada/Não fiscalizada iguais; Enviada ao
+  órgão/Em investigação → AGUARDANDO FISCALIZAÇÃO (Aguardando/Descartada não
+  mexem). Saiu da ação (ou o órgão saiu): bloco criado pela ação e sem nada
+  escrito à mão sai; com algo escrito fica, sem a marca. Não preenche data
+  nem observação (a pessoa só quis a situação). Ações já cadastradas:
+  migração `blocosDasAcoes` ao entrar, com backup "antes-orgaos-das-acoes".
+  A "Linha do tempo das ações" da denúncia fica como está (a pessoa gostou).
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no
