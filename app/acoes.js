@@ -8,15 +8,19 @@
 //  Uma ação (investigação privada ou operação com órgãos públicos) junta várias denúncias.
 // =====================================================================
 
-const filtrosAcoes = { busca: '', tipo: '', situacao: '', ano: '', quem: '' };
+const filtrosAcoes = { busca: '', tipo: '', situacao: '', ano: '', quem: '', cultura: '' };
 
 const tipoAcao = (id) => M.TIPOS_ACAO.find((t) => t.id === id) || M.TIPOS_ACAO[1];
 const situacaoAcao = (id) => M.SITUACAO_ACAO.find((s) => s.id === id) || M.SITUACAO_ACAO[0];
 const chipTipo = (id) => { const t = tipoAcao(id); return `<span class="chip" style="background:${t.cor};color:${t.texto}">${esc(t.nome)}</span>`; };
 const chipSituacaoAcao = (id) => { const s = situacaoAcao(id); return `<span class="chip" style="background:${s.cor};color:${s.texto}"><span class="bolinha"></span>${esc(s.id)}</span>`; };
+const situacaoCaso = (id) => M.SITUACAO_CASO.find((s) => s.id === id) || M.SITUACAO_CASO[0];
+const chipCaso = (id) => { const s = situacaoCaso(id); return `<span class="chip" style="background:${s.cor};color:${s.texto}"><span class="bolinha"></span>${esc(s.id)}</span>`; };
+const culturasAcao = (a) => [...(a.culturas || []), ...(a.culturasOutras ? [a.culturasOutras] : [])];
 const quemDe = (a) => [...(a.orgaos || []), ...(a.parceiros || [])];
 const denunciasDaAcao = (a) => (a.denuncias || []).map((id) => denuncias.find((d) => d.id === id)).filter(Boolean);
 const acoesDaDenuncia = (id) => acoes.filter((a) => (a.denuncias || []).includes(id));
+const prazoVencido = (a) => !!(a.prazo && a.prazo < hojeISO() && !['CONCLUÍDA', 'CANCELADA'].includes(a.situacao));
 const munsAcao = (a) => (a.municipios || []).map((m) => Padronizar.rotuloMunicipio(m));
 
 function formatarKg(kg) {
@@ -47,7 +51,7 @@ const ICONE_ARQ = {
 //  Lista de ações
 // ---------------------------------------------------------------------
 function textoBuscaAcao(a) {
-  return norm([a.codigo, a.titulo, tipoAcao(a.tipo).nome, a.situacao, quemDe(a).join(' '), munsAcao(a).join(' '), a.localidade,
+  return norm([a.codigo, a.titulo, tipoAcao(a.tipo).nome, culturasAcao(a).join(' '), (a.etapas || []).map((e) => e.descricao).join(' '), a.situacao, quemDe(a).join(' '), munsAcao(a).join(' '), a.localidade,
     a.resultado?.apreensao, a.resultado?.descricao, a.observacoes, denunciasDaAcao(a).map((d) => d.protocolo + ' ' + nomeDe(d)).join(' ')].join(' '));
 }
 
@@ -58,6 +62,7 @@ function filtrarAcoes() {
     if (filtrosAcoes.situacao && a.situacao !== filtrosAcoes.situacao) return false;
     if (filtrosAcoes.ano && String(a.ano) !== filtrosAcoes.ano) return false;
     if (filtrosAcoes.quem && !quemDe(a).includes(filtrosAcoes.quem)) return false;
+    if (filtrosAcoes.cultura && !(a.culturas || []).includes(filtrosAcoes.cultura)) return false;
     if (termos.length) { const t = textoBuscaAcao(a); if (!termos.every((x) => t.includes(x))) return false; }
     return true;
   }).sort((a, b) => (b.data || b.criadoEm || '').localeCompare(a.data || a.criadoEm || '') || (b.numero || 0) - (a.numero || 0));
@@ -79,6 +84,7 @@ function telaAcoes(p) {
       <select class="entrada" id="a-situacao"><option value="">Todas as situações</option>${M.SITUACAO_ACAO.map((s) => `<option value="${esc(s.id)}" data-cor="${s.cor}" ${filtrosAcoes.situacao === s.id ? 'selected' : ''}>${esc(s.id)}</option>`).join('')}</select>
       <select class="entrada" id="a-ano"><option value="">Todos os anos</option>${anos.map((a) => opt(a, a, filtrosAcoes.ano)).join('')}</select>
       <select class="entrada" id="a-quem"><option value="">Qualquer órgão ou parceiro</option>${quem.map((q) => opt(q, q, filtrosAcoes.quem)).join('')}</select>
+      <select class="entrada" id="a-cultura"><option value="">Todas as culturas</option>${M.CULTURAS_ACAO.map((c) => opt(c, c, filtrosAcoes.cultura)).join('')}</select>
       <button class="btn" id="a-limpar">Limpar</button>
     </div>
     <div class="cartao">
@@ -96,11 +102,11 @@ function telaAcoes(p) {
       const muns = munsAcao(a);
       return `<tr data-id="${esc(a.id)}">
         <td><div class="prot">${esc(a.codigo)}</div><div class="fraco">${dataBR(a.data) || '<span>sem data</span>'}${a.dataFim && a.dataFim !== a.data ? ' a ' + dataBR(a.dataFim) : ''}</div></td>
-        <td class="quebra"><b>${esc(a.titulo)}</b>${a.localidade ? `<div class="fraco quebra">${esc(a.localidade)}</div>` : ''}</td>
+        <td class="quebra"><b>${esc(a.titulo)}</b>${culturasAcao(a).length ? `<div class="fraco quebra">${esc(culturasAcao(a).join(', '))}</div>` : ''}${a.prazo ? `<div class="fraco">prazo ${dataBR(a.prazo)}${prazoVencido(a) ? ' <span class="marcador perigo">vencido</span>' : ''}</div>` : ''}</td>
         <td>${chipTipo(a.tipo)}</td>
         <td class="quebra">${quemDe(a).map((q) => `<span class="marcador">${esc(q)}</span>`).join(' ') || '<span class="fraco">—</span>'}</td>
         <td class="quebra">${esc(muns.slice(0, 3).join(', '))}${muns.length > 3 ? ` <span class="fraco">+${muns.length - 3}</span>` : ''}</td>
-        <td><b>${ds.length}</b>${ds.length ? `<div class="fraco">${esc(ds.slice(0, 3).map((d) => d.protocolo).join(', '))}${ds.length > 3 ? '…' : ''}</div>` : ''}</td>
+        <td><b>${ds.length}</b>${ds.length ? `<div class="fraco">${ds.filter((d) => (a.casos && a.casos[d.id] || {}).situacao === 'FISCALIZADA').length} fiscalizada(s)</div><div class="fraco">${esc(ds.slice(0, 3).map((d) => d.protocolo).join(', '))}${ds.length > 3 ? '…' : ''}</div>` : ''}</td>
         <td class="quebra">${esc(resultadoCurto(a)) || '<span class="fraco">—</span>'}${(a.anexos || []).length ? `<div class="fraco">${ICONE_ARQ.clipe.replace('class="icone"', 'class="icone" style="width:12px;height:12px;vertical-align:-1px"')} ${(a.anexos || []).length} anexo(s)</div>` : ''}</td>
         <td>${chipSituacaoAcao(a.situacao)}</td>
       </tr>`;
@@ -109,7 +115,7 @@ function telaAcoes(p) {
   };
   let espera;
   $('#a-busca').addEventListener('input', (e) => { filtrosAcoes.busca = e.target.value; clearTimeout(espera); espera = setTimeout(desenhar, 120); });
-  [['#a-tipo', 'tipo'], ['#a-situacao', 'situacao'], ['#a-ano', 'ano'], ['#a-quem', 'quem']]
+  [['#a-tipo', 'tipo'], ['#a-situacao', 'situacao'], ['#a-ano', 'ano'], ['#a-quem', 'quem'], ['#a-cultura', 'cultura']]
     .forEach(([sel, k]) => $(sel).addEventListener('change', (e) => { filtrosAcoes[k] = e.target.value; desenhar(); }));
   $('#a-limpar').onclick = () => { Object.keys(filtrosAcoes).forEach((k) => { filtrosAcoes[k] = ''; }); telaAcoes(p); };
   $('#a-nova').onclick = () => ir('acao', null);
@@ -135,7 +141,16 @@ function telaAcao(p, param) {
     }
   }
   if (!a.resultado) a.resultado = M.novaAcao().resultado;
-  fichaAcao = { a, original: existente, sujo: nova && !!(param && param.denuncias), nova };
+  if (!a.casos || typeof a.casos !== 'object') a.casos = {};
+  if (!Array.isArray(a.etapas)) a.etapas = [];
+  if (!Array.isArray(a.culturas)) a.culturas = [];
+  if (a.culturasOutras === undefined) a.culturasOutras = '';
+  if (a.prazo === undefined) a.prazo = '';
+  const garantirCaso = (id) => { if (!a.casos[id]) a.casos[id] = { situacao: 'AGUARDANDO', nota: '' }; return a.casos[id]; };
+  a.denuncias.forEach(garantirCaso);
+  // culturas das denúncias já trazidas (ação nova a partir de uma denúncia)
+  if (nova) for (const d of denunciasDaAcao(a)) for (const c of culturasDe(d)) if (M.CULTURAS_ACAO.includes(c) && !a.culturas.includes(c)) a.culturas.push(c);
+  fichaAcao = { a, original: existente, sujo: nova && !!(param && param.denuncias), nova, mudarSituacao: {} };
   const st = situacaoAcao(a.situacao);
   const orgaosOp = [...new Set([...ativosDe('orgaos'), ...a.orgaos])];
   const parceirosOp = [...new Set([...ativosDe('parceiros'), ...a.parceiros])];
@@ -163,10 +178,15 @@ function telaAcao(p, param) {
         ${campoA('Nome da ação', 'titulo', { classe: 'ocupa2', attrs: 'placeholder="Ex.: Operação Semente Segura IV" maxlength="160"', dica: 'Nome da operação ou da investigação' })}
         ${campoA('Data de início', 'data', { tipo: 'date' })}
         ${campoA('Data de término', 'dataFim', { tipo: 'date', dica: 'Deixe vazio se foi num dia só' })}
+        ${campoA('Prazo', 'prazo', { tipo: 'date', dica: 'Até quando a ação deve estar concluída' })}
         <div class="campo ocupa2"><span>Município(s) — lista oficial do IBGE</span>
           <div class="mun-caixa" id="ac-mun-caixa"><span id="ac-mun-chips"></span><input id="ac-mun-busca" placeholder="Digite o nome e escolha na lista…" autocomplete="off"></div>
           <span class="dica">Pode adicionar mais de um.</span></div>
-        ${campoA('Localidade / região', 'localidade', { classe: 'ocupa2', dica: 'Distrito, linha, comunidade, rodovia…' })}
+        ${campoA('Localidade / região', 'localidade', { dica: 'Distrito, linha, comunidade, rodovia…' })}
+        <div class="campo ocupa-tudo"><span>Cultura(s) em foco</span><div class="alternavel" id="ac-culturas">
+          ${M.CULTURAS_ACAO.map((c) => `<label><input type="checkbox" data-cultura value="${esc(c)}" ${a.culturas.includes(c) ? 'checked' : ''}>${esc(c)}</label>`).join('')}
+        </div></div>
+        ${campoA('Outras culturas', 'culturasOutras', { classe: 'ocupa2', attrs: 'maxlength="120"', dica: 'Ex.: Milho, Aveia' })}
       </div></section>
 
       <section class="cartao"><h3>2 · Quem participa</h3><div class="corpo">
@@ -185,7 +205,13 @@ function telaAcao(p, param) {
         <div id="ac-den-sugestoes"></div>
       </div></section>
 
-      <section class="cartao"><h3>4 · Resultado</h3><div class="corpo grade g4">
+      <section class="cartao"><h3>4 · Linha do tempo <small id="ac-n-etapas"></small></h3><div class="corpo">
+        <div id="ac-etapas"></div>
+        <button type="button" class="btn" id="ac-nova-etapa" style="margin-top:10px">${ICONE.mais}Registrar etapa</button>
+        <div class="dica" style="margin-top:6px">Cada etapa entra também no histórico das denúncias marcadas nela.</div>
+      </div></section>
+
+      <section class="cartao"><h3>5 · Resultado</h3><div class="corpo grade g4">
         <label class="campo"><span>Volume apreendido</span><div class="entrada-com-botao"><input data-a="resultado.volume" value="${esc(a.resultado.volume)}" inputmode="decimal" placeholder="0">
           <select data-a="resultado.unidade" class="unidade-sel">${M.UNIDADES_VOLUME.map((u) => `<option ${u === a.resultado.unidade ? 'selected' : ''}>${u}</option>`).join('')}</select></div><span class="dica">1 saca = 40 kg nos totais</span></label>
         ${campoA('Autuações', 'resultado.autuacoes', { tipo: 'number', attrs: 'min="0" step="1"', dica: 'Autos de infração lavrados' })}
@@ -193,9 +219,9 @@ function telaAcao(p, param) {
         ${campoA('Descrição do resultado', 'resultado.descricao', { tipo: 'textarea', classe: 'ocupa-tudo', linhas: 3 })}
       </div></section>
 
-      <section class="cartao"><h3>5 · Anexos e fotos <small id="ac-n-anexos"></small></h3><div class="corpo" id="ac-anexos"></div></section>
+      <section class="cartao"><h3>6 · Anexos e fotos <small id="ac-n-anexos"></small></h3><div class="corpo" id="ac-anexos"></div></section>
 
-      <section class="cartao"><h3>6 · Observações</h3><div class="corpo">
+      <section class="cartao"><h3>7 · Observações</h3><div class="corpo">
         ${campoA('', 'observacoes', { tipo: 'textarea', linhas: 4 })}
       </div></section>
 
@@ -233,7 +259,30 @@ function telaAcao(p, param) {
       if (el.checked && !l.includes(el.value)) l.push(el.value);
       if (!el.checked) l.splice(l.indexOf(el.value), 1);
       marcarSujo(); dicaQuem(); resumo();
+    } else if (el.hasAttribute('data-cultura')) {
+      if (el.checked && !a.culturas.includes(el.value)) a.culturas.push(el.value);
+      if (!el.checked) a.culturas = a.culturas.filter((c) => c !== el.value);
+      marcarSujo();
     }
+  });
+  // situação de cada caso: pergunta se a situação da denúncia também deve mudar
+  $('#form-acao').addEventListener('change', async (e) => {
+    const el = e.target;
+    if (!el.dataset.caso) return;
+    const id = el.dataset.caso;
+    garantirCaso(id).situacao = el.value;
+    delete fichaAcao.mudarSituacao[id];
+    marcarSujo();
+    const sc = situacaoCaso(el.value);
+    const d = denuncias.find((x) => x.id === id);
+    el.style.background = sc.cor; el.style.color = sc.texto;
+    if (d && sc.status && d.status !== sc.status) {
+      const ok = await confirmar('Mudar a situação da denúncia também?',
+        `O caso <b>${esc(d.protocolo)}</b> ficou <b>${esc(sc.id)}</b> nesta ação.<br>Mudar também a situação da denúncia de ${chip(d.status)} para ${chip(sc.status)}?<br><span class="fraco">A mudança é gravada quando você salvar a ação.</span>`,
+        `Mudar para ${sc.status}`);
+      if (ok && fichaAcao) fichaAcao.mudarSituacao[id] = sc.status;
+    }
+    if (fichaAcao) { desenharDenuncias(); resumo(); }
   });
   $$('#ac-tipo button').forEach((b) => b.addEventListener('click', () => {
     if (a.tipo === b.dataset.tipo) return;
@@ -273,6 +322,7 @@ function telaAcao(p, param) {
   const adicionarDenuncia = (id) => {
     if (a.denuncias.includes(id)) return;
     a.denuncias.push(id);
+    garantirCaso(id);
     const d = denuncias.find((x) => x.id === id);
     for (const m of d?.denunciado.municipios || []) if (!a.municipios.some((x) => x.ibge === m.ibge)) a.municipios.push({ ibge: m.ibge, nome: m.nome, uf: m.uf });
     marcarSujo(); desenharMunicipios(); desenharDenuncias(); resumo();
@@ -292,14 +342,30 @@ function telaAcao(p, param) {
     const ds = denunciasDaAcao(a);
     $('#ac-n-den').textContent = ds.length || '';
     $('#ac-den-lista').innerHTML = ds.length
-      ? ds.map((d) => `<div class="acao-den" data-id="${esc(d.id)}">
+      ? ds.map((d) => {
+        const c = garantirCaso(d.id);
+        const sc = situacaoCaso(c.situacao);
+        const vai = fichaAcao.mudarSituacao[d.id];
+        return `<div class="acao-den" data-id="${esc(d.id)}">
           <span class="prot">${esc(d.protocolo)}</span>${chip(d.status)}
-          <span class="nome quebra">${esc(nomeDe(d))}${d.denunciado.municipio ? `<span class="fraco"> · ${esc(d.denunciado.municipio)}</span>` : ''}</span>
+          <span class="nome quebra">${esc(nomeDe(d))}${d.denunciado.municipio ? `<span class="fraco"> · ${esc(d.denunciado.municipio)}</span>` : ''}${vai ? `<span class="marcador aviso" title="Será gravado ao salvar a ação">denúncia → ${esc(vai)} ao salvar</span>` : ''}</span>
+          <select class="caso-sel" data-caso="${esc(d.id)}" title="Situação deste caso na ação" style="background:${sc.cor};color:${sc.texto}">${M.SITUACAO_CASO.map((s) => `<option value="${esc(s.id)}" data-cor="${s.cor}" ${s.id === c.situacao ? 'selected' : ''}>${esc(s.id)}</option>`).join('')}</select>
           <button type="button" class="btn pequeno" data-abrir="${esc(d.id)}">Abrir</button>
           <button type="button" class="btn pequeno perigo" data-tirar="${esc(d.id)}" title="Tirar da ação">×</button>
-        </div>`).join('')
+        </div>`;
+      }).join('')
       : '<div class="vazio pequeno">Nenhuma denúncia ligada a esta ação ainda. Procure acima pelo protocolo ou pelo nome do denunciado.</div>';
-    $$('#ac-den-lista [data-tirar]').forEach((b) => b.addEventListener('click', () => { a.denuncias = a.denuncias.filter((x) => x !== b.dataset.tirar); marcarSujo(); desenharDenuncias(); resumo(); }));
+    $$('#ac-den-lista [data-tirar]').forEach((b) => b.addEventListener('click', async () => {
+      const id = b.dataset.tirar;
+      const d = denuncias.find((x) => x.id === id);
+      const emEtapas = a.etapas.filter((e) => e.denuncias.includes(id)).length;
+      if (emEtapas && !(await confirmar(`Tirar ${esc(d ? d.protocolo : 'a denúncia')} da ação?`, `Ela aparece em ${emEtapas} etapa(s) da linha do tempo e sai delas também. O que já foi para o histórico da denúncia continua lá.`, 'Tirar', true))) return;
+      a.denuncias = a.denuncias.filter((x) => x !== id);
+      delete a.casos[id];
+      delete fichaAcao.mudarSituacao[id];
+      a.etapas.forEach((e) => { e.denuncias = e.denuncias.filter((x) => x !== id); });
+      marcarSujo(); desenharDenuncias(); desenharEtapas(); resumo();
+    }));
     $$('#ac-den-lista [data-abrir]').forEach((b) => b.addEventListener('click', () => ir('ficha', b.dataset.abrir)));
     sugestoes();
   };
@@ -313,6 +379,61 @@ function telaAcao(p, param) {
       ${lista.length > 8 ? `<div class="fraco" style="padding:4px 2px">e mais ${lista.length - 8}… use a busca acima.</div>` : ''}</div>` : '';
     $$('#ac-den-sugestoes [data-por]').forEach((b) => b.addEventListener('click', () => adicionarDenuncia(b.dataset.por)));
   };
+
+  // ---- linha do tempo (etapas) ----
+  const ordenarEtapas = () => a.etapas.sort((x, y) => (x.data || '9999').localeCompare(y.data || '9999'));
+  const desenharEtapas = () => {
+    ordenarEtapas();
+    $('#ac-n-etapas').textContent = a.etapas.length || '';
+    const total = a.denuncias.length;
+    $('#ac-etapas').innerHTML = a.etapas.length ? `<ol class="linha-tempo">${a.etapas.map((e, i) => {
+      const ds = e.denuncias.map((id) => denuncias.find((d) => d.id === id)).filter(Boolean);
+      const todas = total && ds.length === total;
+      return `<li style="--i:${Math.min(i, 12)}">
+        <span class="lt-ponto"></span>
+        <div class="lt-cabeca"><time>${e.data ? dataBR(e.data) : 'sem data'}</time>${e.quem ? `<span class="marcador destaque">${esc(e.quem)}</span>` : ''}
+          <span class="lt-botoes"><button type="button" class="btn pequeno" data-editar-etapa="${esc(e.id)}">Editar</button><button type="button" class="btn pequeno perigo" data-tirar-etapa="${esc(e.id)}" title="Apagar etapa">×</button></span></div>
+        <div class="lt-texto">${esc(e.descricao)}</div>
+        <div class="lt-dens">${todas ? `<span class="fraco">Todas as ${total} denúncias da ação</span>` : ds.length ? ds.map((d) => `<span class="marcador" title="${esc(nomeDe(d))}">${esc(d.protocolo)}</span>`).join(' ') : '<span class="fraco">Nenhuma denúncia marcada</span>'}</div>
+      </li>`;
+    }).join('')}</ol>` : '<div class="vazio pequeno">Nenhuma etapa registrada. Registre cada passo (envio ao órgão, diligência, fiscalização em campo, retorno…) para montar o histórico da ação.</div>';
+    resumo();
+    $$('[data-editar-etapa]', $('#ac-etapas')).forEach((b) => b.addEventListener('click', () => editarEtapa(a.etapas.find((x) => x.id === b.dataset.editarEtapa))));
+    $$('[data-tirar-etapa]', $('#ac-etapas')).forEach((b) => b.addEventListener('click', async () => {
+      const e = a.etapas.find((x) => x.id === b.dataset.tirarEtapa);
+      if (!(await confirmar('Apagar esta etapa?', `“${esc(e.descricao)}” sai da linha do tempo da ação ao salvar. O que já foi para o histórico das denúncias continua lá.`, 'Apagar', true))) return;
+      a.etapas = a.etapas.filter((x) => x !== e);
+      marcarSujo(); desenharEtapas();
+    }));
+  };
+  const editarEtapa = async (etapa) => {
+    const nova = !etapa;
+    const e = etapa || { id: 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), data: hojeISO(), descricao: '', quem: '', denuncias: a.denuncias.slice() };
+    const quem = [...new Set([...quemDe(a), ...ativosDe('orgaos'), ...ativosDe('parceiros'), ...(e.quem ? [e.quem] : [])])];
+    const ds = denunciasDaAcao(a);
+    const r = await dialogo({
+      titulo: nova ? 'Registrar etapa' : 'Editar etapa',
+      largura: 620,
+      html: `<div class="grade g3">
+          <label class="campo"><span>Data</span><input type="date" name="data" value="${esc(e.data)}"></label>
+          <label class="campo ocupa2"><span>Com quem</span><select name="quem"><option value="">— (equipe APASSUL)</option>${quem.map((q) => `<option ${q === e.quem ? 'selected' : ''}>${esc(q)}</option>`).join('')}</select></label>
+          <label class="campo ocupa-tudo"><span>O que foi feito</span><textarea name="descricao" rows="3" maxlength="1000" placeholder="Ex.: Enviado ofício à SEAPI com os 4 casos; fiscalização em campo; retorno do MAPA…">${esc(e.descricao)}</textarea></label>
+        </div>
+        <div class="campo" style="margin-top:12px"><span>Denúncias que fizeram parte desta etapa</span>
+          ${ds.length ? `<div class="etapa-dens">${ds.map((d) => `<label><input type="checkbox" name="den:${esc(d.id)}" ${e.denuncias.includes(d.id) ? 'checked' : ''}><b>${esc(d.protocolo)}</b> ${esc(nomeDe(d))}</label>`).join('')}</div>` : '<div class="fraco">A ação ainda não tem denúncias. A etapa fica só na ação.</div>'}
+        </div>`,
+      botoes: [{ rotulo: 'Cancelar', valor: false }, { rotulo: nova ? 'Registrar' : 'Guardar', valor: true, classe: 'primario' }],
+      validar: (c) => (!String(c.descricao || '').trim() ? 'Escreva o que foi feito nesta etapa.' : ''),
+    });
+    if (!r.valor || !fichaAcao) return;
+    e.data = r.campos.data || '';
+    e.quem = r.campos.quem || '';
+    e.descricao = String(r.campos.descricao).trim();
+    e.denuncias = ds.filter((d) => r.campos['den:' + d.id]).map((d) => d.id);
+    if (nova) a.etapas.push(e);
+    marcarSujo(); desenharEtapas();
+  };
+  $('#ac-nova-etapa').onclick = () => editarEtapa(null);
 
   // ---- anexos ----
   const desenharAnexos = () => {
@@ -367,15 +488,19 @@ function telaAcao(p, param) {
   // ---- resumo lateral ----
   const resumo = () => {
     const ds = denunciasDaAcao(a);
-    const porStatus = M.STATUS.map((s) => [s.id, ds.filter((d) => d.status === s.id).length]).filter((x) => x[1]);
+    const porStatus = M.SITUACAO_CASO.map((s) => [s.id, ds.filter((d) => (a.casos[d.id] || {}).situacao === s.id).length]).filter((x) => x[1]);
     const kg = M.volumeEmKg(a.resultado);
+    const venc = prazoVencido(a);
     $('#ac-resumo').innerHTML = `
       <div class="resumo-acao">
         <div><span class="fraco">Tipo</span>${chipTipo(a.tipo)}</div>
         <div><span class="fraco">Situação</span>${chipSituacaoAcao(a.situacao)}</div>
         <div><span class="fraco">Quem participa</span><b>${esc(quemDe(a).join(', ')) || '—'}</b></div>
+        <div><span class="fraco">Cultura(s)</span><b>${esc(culturasAcao(a).join(', ')) || '—'}</b></div>
+        <div><span class="fraco">Prazo</span><b>${a.prazo ? dataBR(a.prazo) : '—'}${venc ? ' <span class="marcador perigo">vencido</span>' : ''}</b></div>
         <div><span class="fraco">Denúncias atendidas</span><b>${ds.length}</b></div>
-        ${porStatus.length ? `<div class="resumo-chips">${porStatus.map(([s, n]) => `${chip(s)} <b>${n}</b>`).join(' ')}</div>` : ''}
+        ${porStatus.length ? `<div class="resumo-chips">${porStatus.map(([s, n]) => `${chipCaso(s)} <b>${n}</b>`).join(' ')}</div>` : ''}
+        <div><span class="fraco">Etapas na linha do tempo</span><b>${a.etapas.length}</b></div>
         <div><span class="fraco">Apreendido</span><b>${kg ? formatarKg(kg) : '—'}</b></div>
         <div><span class="fraco">Anexos</span><b>${(a.anexos || []).length}</b></div>
       </div>`;
@@ -403,6 +528,7 @@ function telaAcao(p, param) {
 
   desenharMunicipios();
   desenharDenuncias();
+  desenharEtapas();
   desenharAnexos();
   dicaQuem();
   resumo();
@@ -423,14 +549,21 @@ async function salvarAcao() {
   btn.disabled = true;
   btn.classList.add('carregando');
   try {
-    const salva = await chamar('salvarAcao', a);
+    const r = await chamar('salvarAcao', a, fichaAcao.mudarSituacao);
+    const salva = r.acao;
+    for (const d of r.denuncias || []) {
+      const j = denuncias.findIndex((x) => x.id === d.id);
+      if (j >= 0) denuncias[j] = d;
+    }
+    if ((r.denuncias || []).length) ligacoesIdx = null;
     const i = acoes.findIndex((x) => x.id === salva.id);
     if (i >= 0) acoes[i] = salva; else acoes.push(salva);
     $('#nav-acoes').textContent = acoes.length;
     const nova = fichaAcao.nova;
     fichaAcao.sujo = false;
+    const mudaram = Object.keys(fichaAcao.mudarSituacao).length;
     if (nova) { avisar(`Ação ${salva.codigo} registrada. Agora você pode anexar fotos e documentos.`); Vida.som('protocolada'); }
-    else { avisar('Alterações salvas.'); Vida.som('salvo'); }
+    else { avisar(mudaram ? `Alterações salvas. Situação atualizada em ${mudaram} denúncia(s).` : 'Alterações salvas.'); Vida.som('salvo'); }
     ir('acao', salva.id);
   } catch (err) {
     avisar(err.message, true);
@@ -446,11 +579,28 @@ function cartaoAcoesDaDenuncia(d) {
   if (!d.id) return '';
   const lista = acoesDaDenuncia(d.id);
   return `<section class="cartao"><h3>Ações de combate <small>${lista.length || ''}</small></h3><div class="corpo">
-    ${lista.length ? lista.map((a) => `<div class="ligacao" data-acao="${esc(a.id)}"><div class="l1"><b>${esc(a.codigo)}</b>${chipSituacaoAcao(a.situacao)}</div><div class="l2">${esc(a.titulo)} · ${esc(tipoAcao(a.tipo).nome)}${a.data ? ' · ' + dataBR(a.data) : ''}</div></div>`).join('')
+    ${lista.length ? lista.map((a) => `<div class="ligacao" data-acao="${esc(a.id)}"><div class="l1"><b>${esc(a.codigo)}</b>${chipCaso((a.casos && a.casos[d.id] || {}).situacao)}</div><div class="l2">${esc(a.titulo)} · ${esc(tipoAcao(a.tipo).nome)}${a.data ? ' · ' + dataBR(a.data) : ''}</div></div>`).join('')
       : '<div class="vazio" style="padding:6px">Esta denúncia ainda não está em nenhuma ação.</div>'}
     <button class="btn pequeno" type="button" id="btn-nova-acao-den" style="margin-top:8px">${ICONE.mais}Nova ação com esta denúncia</button>
   </div></section>`;
 }
+// Linha do tempo da denúncia: as etapas de todas as ações em que ela foi marcada
+function secaoLinhaTempoDenuncia(d) {
+  if (!d.id) return '';
+  const lista = acoesDaDenuncia(d.id);
+  if (!lista.length) return '';
+  const itens = lista.flatMap((a) => (a.etapas || []).filter((e) => (e.denuncias || []).includes(d.id)).map((e) => ({ a, e })))
+    .sort((x, y) => (x.e.data || '9999').localeCompare(y.e.data || '9999'));
+  return `<section class="cartao"><h3>Linha do tempo das ações <small>${itens.length || ''}</small></h3><div class="corpo">
+    <div class="casos-den">${lista.map((a) => `<span class="caso-den" data-acao="${esc(a.id)}"><b>${esc(a.codigo)}</b> ${esc(a.titulo)} ${chipCaso((a.casos && a.casos[d.id] || {}).situacao)}</span>`).join('')}</div>
+    ${itens.length ? `<ol class="linha-tempo">${itens.map(({ a, e }, i) => `<li style="--i:${Math.min(i, 12)}">
+        <span class="lt-ponto"></span>
+        <div class="lt-cabeca"><time>${e.data ? dataBR(e.data) : 'sem data'}</time><span class="marcador" data-acao="${esc(a.id)}" title="${esc(a.titulo)}" style="cursor:pointer">Ação ${esc(a.codigo)}</span>${e.quem ? `<span class="marcador destaque">${esc(e.quem)}</span>` : ''}</div>
+        <div class="lt-texto">${esc(e.descricao)}</div>
+      </li>`).join('')}</ol>` : '<div class="vazio pequeno">As ações ainda não registraram etapas com esta denúncia.</div>'}
+  </div></section>`;
+}
+
 function ligarCartaoAcoes(d) {
   $$('[data-acao]').forEach((el) => el.addEventListener('click', () => ir('acao', el.dataset.acao)));
   const b = $('#btn-nova-acao-den');

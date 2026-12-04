@@ -244,6 +244,8 @@ function dialogo({ titulo, html, botoes = [{ rotulo: 'OK', valor: true, classe: 
     };
     const temCampos = entrada || $$('[name]', camada).length > 0;
     const tecla = (e) => {
+      if (e.target.closest && e.target.closest('.lista-sel')) return; // teclas da lista de escolha aberta
+      if (e.target.classList && e.target.classList.contains('lista-aberta')) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fechar(null); }
       if (e.key === 'Enter' && temCampos && /^(INPUT|SELECT)$/.test(e.target.tagName) && !['checkbox', 'radio'].includes(e.target.type)) {
         e.preventDefault(); e.stopPropagation(); fechar(botoes[botoes.length - 1].valor);
@@ -1102,6 +1104,8 @@ function telaFicha(p, existente) {
       <section class="cartao"><h3>5 · Observações gerais</h3><div class="corpo">
         ${campo('', 'observacoes', { tipo: 'textarea', linhas: 5 })}
       </div></section>
+
+      ${nova ? '' : secaoLinhaTempoDenuncia(d)}
 
       <div class="barra-salvar">
         <button class="btn primario" id="btn-salvar">${ICONE.salvar}Salvar (Ctrl+S)</button>

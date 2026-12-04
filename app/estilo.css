@@ -820,6 +820,30 @@ h3 small a { color: var(--marca); font-weight: 600; }
 .painel-acoes { cursor: pointer; }
 .painel-acoes:hover .mini-ind { border-color: #c4d4cc; }
 
+.linha-tempo { list-style: none; margin: 0; padding: 0 0 0 18px; position: relative; }
+.linha-tempo::before { content: ''; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 2px; background: linear-gradient(var(--marca-clara), #cfe0d7); border-radius: 2px; }
+.linha-tempo li { position: relative; padding: 8px 10px 10px 14px; margin-bottom: 6px; border-radius: 10px; transition: background-color var(--rapido); animation: lt-entra .3s var(--suave) both; animation-delay: calc(var(--i, 0) * 30ms); }
+.linha-tempo li:hover { background: #f4f8f6; }
+.linha-tempo .lt-ponto { position: absolute; left: -18px; top: 13px; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--marca); box-shadow: 0 0 0 3px #fff; }
+.linha-tempo li:last-child .lt-ponto { background: var(--marca); }
+.lt-cabeca { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lt-cabeca time { font-weight: 700; color: var(--marca-escura); font-variant-numeric: tabular-nums; }
+.lt-botoes { margin-left: auto; display: flex; gap: 4px; opacity: 0; transition: opacity var(--rapido); }
+.linha-tempo li:hover .lt-botoes, .lt-botoes:focus-within { opacity: 1; }
+.lt-texto { margin-top: 3px; white-space: pre-wrap; font-size: 14px; }
+.lt-dens { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 4px; font-size: 12px; }
+@keyframes lt-entra { from { opacity: 0; transform: translateX(-6px); } }
+
+.acao-den .caso-sel { flex: 0 0 auto; width: 168px; font-size: 12px; font-weight: 700; border-radius: 99px; padding: 5px 10px; border: 1px solid rgba(0, 0, 0, .12); cursor: pointer; }
+.acao-den .marcador.aviso { margin-left: 6px; }
+.etapa-dens { display: grid; gap: 4px; max-height: 220px; overflow-y: auto; border: 1px solid var(--borda); border-radius: 10px; padding: 6px; }
+.etapa-dens label { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 7px; cursor: pointer; font-size: 13.5px; }
+.etapa-dens label:hover { background: #f1f6f3; }
+.etapa-dens input { accent-color: var(--marca); width: 16px; height: 16px; }
+.casos-den { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.caso-den { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px 5px 10px; border: 1px solid var(--borda); border-radius: 10px; font-size: 13px; cursor: pointer; background: #fff; }
+.caso-den:hover { border-color: #b9cbc2; box-shadow: var(--sombra-2); }
+
 .entrada-com-botao input { min-width: 0; }
 .campo .entrada-com-botao .unidade-sel { flex: 0 0 76px; width: 76px; min-width: 0; padding-left: 8px; padding-right: 4px; }
 .tabela-acoes td { vertical-align: top; }

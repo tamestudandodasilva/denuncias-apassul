@@ -138,8 +138,8 @@
     else if (e.key === 'ArrowUp') { e.preventDefault(); if (n) { atual.ativo = atual.ativo <= 0 ? n - 1 : atual.ativo - 1; marcar(); } }
     else if (e.key === 'Home' && !atual.busca) { e.preventDefault(); atual.ativo = 0; marcar(); }
     else if (e.key === 'End' && !atual.busca) { e.preventDefault(); atual.ativo = n - 1; marcar(); }
-    else if (e.key === 'Enter' || (e.key === ' ' && !atual.busca)) { e.preventDefault(); e.stopPropagation(); if (atual.ativo >= 0) escolher(atual.ativo); }
-    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fechar(true); }
+    else if (e.key === 'Enter' || (e.key === ' ' && !atual.busca)) { e.preventDefault(); e.stopImmediatePropagation(); if (atual.ativo >= 0) escolher(atual.ativo); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); fechar(true); }
     else if (e.key === 'Tab') { fechar(); }
     else if (!atual.busca && e.key.length === 1 && !e.ctrlKey && !e.altKey) {
       // sem campo de busca: a letra pula para o primeiro item que começa com ela
@@ -170,7 +170,7 @@
     if (atual && atual.sel === sel) { teclas(e); return; }
     if (e.key === 'Enter' || e.key === ' ' || e.key === 'F4' || (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp'))) {
       e.preventDefault();
-      e.stopPropagation();
+      e.stopImmediatePropagation();
       abrir(sel);
     }
   }, true);

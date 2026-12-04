@@ -525,6 +525,7 @@ app.on('will-quit', limparAbertos);
 const ROTULOS_ACAO = {
   titulo: 'Nome', tipo: 'Tipo', orgaos: 'Órgãos', parceiros: 'Parceiros', data: 'Data', dataFim: 'Data de término',
   municipios: 'Municípios', localidade: 'Localidade', denuncias: 'Denúncias atendidas', resultado: 'Resultado', observacoes: 'Observações',
+  culturas: 'Culturas', culturasOutras: 'Outras culturas', prazo: 'Prazo', casos: 'Situação dos casos', etapas: 'Linha do tempo',
 };
 const texto = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
 const dataOk = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
@@ -546,7 +547,27 @@ function limparAcao(a) {
   const ids = new Set(banco.banco.denuncias.map((d) => d.id));
   const nomes = (l, validos) => [...new Set((Array.isArray(l) ? l : []).map((x) => texto(x, 60)).filter((x) => x && validos.includes(x)))];
   const r = a.resultado || {};
+  const dens = [...new Set((Array.isArray(a.denuncias) ? a.denuncias : []).filter((id) => ids.has(id)))];
+  const naAcao = new Set(dens);
+  const casos = {};
+  for (const id of dens) {
+    const c = (a.casos && typeof a.casos === 'object' && a.casos[id]) || {};
+    casos[id] = { situacao: Modelo.SITUACAO_CASO.some((s) => s.id === c.situacao) ? c.situacao : 'AGUARDANDO', nota: texto(c.nota, 500) };
+  }
+  const quemValido = [...Modelo.ORGAOS, ...Modelo.PARCEIROS];
+  const etapas = (Array.isArray(a.etapas) ? a.etapas : []).slice(0, 500).map((e) => ({
+    id: /^e[a-z0-9]{4,30}$/.test(String(e && e.id)) ? e.id : 'e' + crypto.randomBytes(6).toString('hex'),
+    data: dataOk(e && e.data),
+    descricao: texto(e && e.descricao, 1000),
+    quem: quemValido.includes(e && e.quem) ? e.quem : '',
+    denuncias: [...new Set((Array.isArray(e && e.denuncias) ? e.denuncias : []).filter((id) => naAcao.has(id)))],
+  })).filter((e) => e.descricao).sort((x, y) => (x.data || '9999').localeCompare(y.data || '9999'));
   return {
+    culturas: nomes(a.culturas, Modelo.CULTURAS_ACAO),
+    culturasOutras: texto(a.culturasOutras, 120),
+    prazo: dataOk(a.prazo),
+    casos,
+    etapas,
     titulo: texto(a.titulo, 160),
     tipo: Modelo.TIPOS_ACAO.some((t) => t.id === a.tipo) ? a.tipo : 'orgao',
     orgaos: nomes(a.orgaos, Modelo.ORGAOS),
@@ -557,7 +578,7 @@ function limparAcao(a) {
     municipios: (Array.isArray(a.municipios) ? a.municipios : []).filter((m) => m && m.ibge).slice(0, 50)
       .map((m) => ({ ibge: Number(m.ibge) || texto(m.ibge, 10), nome: texto(m.nome, 80), uf: texto(m.uf, 2) })),
     localidade: texto(a.localidade, 300),
-    denuncias: [...new Set((Array.isArray(a.denuncias) ? a.denuncias : []).filter((id) => ids.has(id)))],
+    denuncias: dens,
     resultado: {
       volume: texto(r.volume, 30),
       unidade: Modelo.UNIDADES_VOLUME.includes(r.unidade) ? r.unidade : 'kg',
@@ -579,13 +600,60 @@ ipcMain.handle('listarAcoes', resposta(() => {
   return acoesAbertas();
 }));
 
-ipcMain.handle('salvarAcao', resposta((a) => {
+const dataBRm = (iso) => (iso ? iso.split('-').reverse().join('/') : 'sem data');
+
+// O que mudou na ação vai para o histórico de cada denúncia envolvida.
+// mudarSituacao: { idDenuncia: 'FISCALIZADA', ... } — só o que a pessoa confirmou na tela.
+function refletirNasDenuncias(antes, reg, mudarSituacao, agora) {
+  const rot = `Ação ${reg.codigo}`;
+  const alteradas = new Map();
+  const anotar = (id, txt) => {
+    const d = banco.banco.denuncias.find((x) => x.id === id);
+    if (!d) return null;
+    d.historico = d.historico || [];
+    d.historico.push({ quando: agora, usuario: quem(), texto: txt });
+    d.atualizadoEm = agora;
+    alteradas.set(d.id, d);
+    return d;
+  };
+  const antesDens = new Set(antes ? antes.denuncias || [] : []);
+  const agoraDens = new Set(reg.denuncias);
+  for (const id of reg.denuncias) if (!antesDens.has(id)) anotar(id, `Incluída na ${rot} (${reg.titulo})`);
+  for (const id of antesDens) if (!agoraDens.has(id)) anotar(id, `Retirada da ${rot} (${reg.titulo})`);
+  for (const id of reg.denuncias) {
+    const era = antes && antes.casos && antes.casos[id] ? antes.casos[id].situacao : 'AGUARDANDO';
+    const e = reg.casos[id].situacao;
+    if (era !== e && (antesDens.has(id) || e !== 'AGUARDANDO')) anotar(id, `${rot}: situação do caso ${era} → ${e}`);
+  }
+  const etapasAntes = new Map((antes ? antes.etapas || [] : []).map((e) => [e.id, e]));
+  for (const e of reg.etapas) {
+    const velha = etapasAntes.get(e.id);
+    const ja = new Set(velha ? velha.denuncias : []);
+    for (const id of e.denuncias) {
+      if (ja.has(id)) continue;
+      anotar(id, `${rot} · etapa de ${dataBRm(e.data)}: ${e.descricao}${e.quem ? ` (${e.quem})` : ''}`);
+    }
+  }
+  for (const [id, status] of Object.entries(mudarSituacao || {})) {
+    if (!agoraDens.has(id) || !Modelo.STATUS.some((s) => s.id === status)) continue;
+    const d = banco.banco.denuncias.find((x) => x.id === id);
+    if (!d || d.status === status) continue;
+    const era = d.status;
+    d.status = status;
+    delete d.conferir;
+    anotar(id, `Situação: ${era} → ${status} (pela ${rot})`);
+  }
+  return [...alteradas.values()];
+}
+
+ipcMain.handle('salvarAcao', resposta((a, mudarSituacao) => {
   exigirAberto();
   const lista = acoesAbertas();
   const agora = new Date().toISOString();
   const limpo = limparAcao(a || {});
   if (!limpo.titulo) throw new Error('Dê um nome para a ação (ex.: Operação Semente Segura IV).');
   let reg;
+  let antes = null;
   if (!a.id) {
     const ano = parseInt(String(limpo.data || agora).slice(0, 4), 10) || new Date().getFullYear();
     reg = { ...Modelo.novaAcao(), ...limpo, ano, numero: lista.reduce((m, x) => Math.max(m, x.numero || 0), 0) + 1 };
@@ -598,14 +666,16 @@ ipcMain.handle('salvarAcao', resposta((a) => {
     lista.push(reg);
   } else {
     reg = acharAcao(a.id);
+    antes = JSON.parse(JSON.stringify(reg));
     const mudou = Object.keys(ROTULOS_ACAO).filter((k) => JSON.stringify(reg[k]) !== JSON.stringify(limpo[k])).map((k) => ROTULOS_ACAO[k]);
     if (reg.situacao !== limpo.situacao) mudou.unshift(`Situação: ${reg.situacao} → ${limpo.situacao}`);
     Object.assign(reg, limpo); // anexos e histórico ficam como estão no banco
     if (mudou.length) registrarNaAcao(reg, 'Alterado: ' + mudou.join('; '));
   }
   reg.atualizadoEm = agora;
+  const alteradas = refletirNasDenuncias(antes, reg, mudarSituacao, agora);
   banco.gravar();
-  return reg;
+  return { acao: reg, denuncias: alteradas };
 }));
 
 ipcMain.handle('excluirAcao', resposta((id) => {

@@ -404,6 +404,16 @@
     { id: 'CANCELADA', cor: '#ff9a4d', texto: '#4d2200' },
   ];
   const UNIDADES_VOLUME = ['kg', 'sacas', 't'];
+  const CULTURAS_ACAO = ['Soja', 'Trigo', 'Forr. Inverno', 'Forr. Verão', 'Arroz', 'Mudas', 'Viveiros', 'Tabaco', 'Feijão'];
+  // Situação de cada denúncia (caso) dentro de uma ação; "status" = a situação da denúncia sugerida ao mudar
+  const SITUACAO_CASO = [
+    { id: 'AGUARDANDO', cor: '#e6e6e6', texto: '#333333', status: '' },
+    { id: 'EM INVESTIGAÇÃO', cor: '#d9d4f2', texto: '#3b2d7a', status: 'INVESTIGAÇÃO PRIVADA' },
+    { id: 'ENVIADA AO ÓRGÃO', cor: '#ffe699', texto: '#5c4500', status: 'ENVIADA' },
+    { id: 'FISCALIZADA', cor: '#8fd3e6', texto: '#0b3f4d', status: 'FISCALIZADA' },
+    { id: 'NÃO FISCALIZADA', cor: '#ff6b6b', texto: '#4d0000', status: 'NÃO FISCALIZADA' },
+    { id: 'DESCARTADA', cor: '#ff9a4d', texto: '#4d2200', status: 'ARQUIVADO' },
+  ];
 
   function novaAcao() {
     return {
@@ -421,6 +431,11 @@
       municipios: [], // [{ ibge, nome, uf }]
       localidade: '',
       denuncias: [], // ids das denúncias atendidas
+      casos: {}, // { idDenuncia: { situacao, nota } } — cada caso anda no seu ritmo
+      etapas: [], // [{ id, data, descricao, quem, denuncias: [ids] }] — a linha do tempo
+      culturas: [], // nomes de CULTURAS_ACAO
+      culturasOutras: '',
+      prazo: '',
       resultado: { volume: '', unidade: 'kg', autuacoes: '', apreensao: '', descricao: '' },
       observacoes: '',
       anexos: [], // [{ id, nome, tamanho, tipo, quando, por }]
@@ -451,7 +466,7 @@
   }
 
   const api = {
-    TIPOS_ACAO, SITUACAO_ACAO, UNIDADES_VOLUME, novaAcao, proximoCodigoAcao, volumeEmKg,
+    TIPOS_ACAO, SITUACAO_ACAO, UNIDADES_VOLUME, CULTURAS_ACAO, SITUACAO_CASO, novaAcao, proximoCodigoAcao, volumeEmKg,
     STATUS, STATUS_ABERTOS, ETAPAS, FORMAS, CULTURAS, ORGAOS, OPERACOES, PARCEIROS, SITUACAO_ORGAO, RESUMOS_RETORNO,
     novaDenuncia, chaveProtocolo, proximoProtocolo, proximoNumero, lerCoordenadas, soDigitos, checklist,
     lerOrgaos, arrumarOrgaos, novoOrgao, converterOrgaos, separarPorRotulo, novoParceiro, converterParceiros, formatarCPF, formatarCNPJ, cpfValido, cnpjValido, separarDocumentos, moverDocumentos,
