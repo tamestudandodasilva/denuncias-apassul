@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.5**.
+- Versão atual: **1.4.6**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -46,6 +46,14 @@ denúncias de sementes piratas da APASSUL. Tudo em português.
    - `Protocolo-Denuncias-Windows-v1.4.x.zip` e `.sha256`
 4. Os computadores atualizam pelo atualizador do programa.
 
+Atenção ao editar no Windows: salve sempre em **UTF-8**. Da 1.3.1 à 1.4.5 o
+`package.json` foi gravado com a codificação errada e o nome do programa
+("Protocolo Denúncias") ficou com acentos estragados, piorando a cada versão;
+com isso o programa esquecia o último login e o som a cada atualização.
+Corrigido na 1.4.6; agora a montagem (`scripts/montar-windows.sh`) para com
+erro se o nome não estiver exatamente "Protocolo Denúncias".
+Não mudar o nome do programa: a pasta interna do Windows depende dele.
+
 Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
 é versão nova (ex.: só documentação), coloque `[skip ci]` na mensagem do commit.
 
@@ -68,6 +76,9 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
 - 1.4.5: cada ação tem cor própria (10 cores, pela ordem de criação; função
   `corAcao()` em `acoes.js`), na lista de Ações, na página da ação e nas últimas
   ações do Painel. As etiquetas na lista de Denúncias continuam roxas ou azuis.
+
+- 1.4.6: nome do programa com os acentos corrigidos no `package.json` (volta a
+  guardar último login e som entre as versões) e trava na montagem.
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no

@@ -5,6 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSAO_APP=$(node -p "require('./package.json').version")
+# acentos estragados no package.json (acontece ao editar no Windows com a codificação errada)
+if [ "$(node -p "require('./package.json').productName")" != "Protocolo Denúncias" ] || grep -q 'Ã' package.json; then
+  echo "ERRO: package.json com acentos estragados (productName deve ser \"Protocolo Denúncias\"). Salve-o em UTF-8." >&2
+  exit 1
+fi
 VERSAO_ELECTRON=$(node -p "require('./node_modules/electron/package.json').version")
 NOME_ZIP="electron-v${VERSAO_ELECTRON}-win32-x64.zip"
 mkdir -p .cache
