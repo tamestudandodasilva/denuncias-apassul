@@ -178,7 +178,6 @@ function telaAcao(p, param) {
     nova ? '' : `Ação ${esc(a.codigo)} · registrada em ${new Date(a.criadoEm).toLocaleDateString('pt-BR')}`,
     `<button class="btn" id="ac-voltar">${ICONE.voltar}Voltar</button>`) + `
   <div class="conteudo">
-  <div class="acao-layout">
     <div class="ficha-acao" id="form-acao">
       <section class="cartao acao-topo acao-colorida" style="--cor-acao:${corAcao(a)}">
         <div class="acao-topo-linha">
@@ -242,8 +241,6 @@ function telaAcao(p, param) {
         ${nova || !ehAdmin() ? '' : '<button class="btn perigo" id="ac-excluir" style="margin-left:auto">Excluir</button>'}
       </div>
     </div>
-    <aside class="acao-lado" id="ac-lado" hidden></aside>
-  </div>
   </div>`;
 
   const marcarSujo = () => {
@@ -376,24 +373,22 @@ function telaAcao(p, param) {
     sugestoes();
   };
   // Denúncias em aberto nos mesmos municípios, que ainda não estão na ação.
-  // Em tela larga ficam numa coluna à direita; em tela estreita, embaixo da lista.
-  const telaLarga = window.matchMedia('(min-width: 1600px)');
+  // Fica embaixo da lista, recolhida; abre e fecha clicando no título (lembra a última escolha).
   const sugestoes = () => {
-    if (!$('#ac-lado')) return;
+    const caixa = $('#ac-den-sugestoes');
+    if (!caixa) return;
     const chaves = new Set(a.municipios.map((m) => 'ibge:' + m.ibge));
     const lista = chaves.size ? denuncias.filter((d) => !a.denuncias.includes(d.id) && M.STATUS_ABERTOS.includes(d.status) && municipiosDe(d).some((m) => chaves.has(m.chave)))
       .sort((x, y) => (y.numero || 0) - (x.numero || 0)) : [];
-    const lado = telaLarga.matches;
-    const max = lado ? 60 : 8;
-    const html = lista.length ? `<div class="acao-sugestoes"><div class="titulo-sug">Denúncias em aberto nestes municípios <small>${lista.length}</small></div>
+    const max = 60;
+    const aberta = localStorage.getItem('sugestoesAbertas') === '1';
+    caixa.innerHTML = lista.length ? `<details class="acao-sugestoes" ${aberta ? 'open' : ''}><summary class="titulo-sug">Denúncias em aberto nestes municípios <small>${lista.length}</small></summary>
       <div class="sug-lista">${lista.slice(0, max).map((d) => `<div class="acao-den sugerida"><span class="prot">${esc(d.protocolo)}</span>${chip(d.status)}<span class="nome quebra">${esc(nomeDe(d))}<span class="fraco"> · ${esc(d.denunciado.municipio)}</span></span><button type="button" class="btn pequeno" data-por="${esc(d.id)}">${ICONE.mais}Incluir</button></div>`).join('')}</div>
-      ${lista.length > max ? `<div class="fraco" style="padding:4px 2px">e mais ${lista.length - max}… use a busca da lista.</div>` : ''}</div>` : '';
-    $('#ac-lado').innerHTML = lado ? html : '';
-    $('#ac-lado').hidden = !(lado && html);
-    $('#ac-den-sugestoes').innerHTML = lado ? '' : html;
-    $$('#ac-lado [data-por], #ac-den-sugestoes [data-por]').forEach((b) => b.addEventListener('click', () => adicionarDenuncia(b.dataset.por)));
+      ${lista.length > max ? `<div class="fraco" style="padding:4px 2px">e mais ${lista.length - max}… use a busca acima.</div>` : ''}</details>` : '';
+    const det = $('details', caixa);
+    if (det) det.addEventListener('toggle', () => localStorage.setItem('sugestoesAbertas', det.open ? '1' : '0'));
+    $$('[data-por]', caixa).forEach((b) => b.addEventListener('click', () => adicionarDenuncia(b.dataset.por)));
   };
-  telaLarga.onchange = sugestoes;
 
   // ---- linha do tempo (etapas) ----
   const ordenarEtapas = () => a.etapas.sort((x, y) => (x.data || '9999').localeCompare(y.data || '9999'));

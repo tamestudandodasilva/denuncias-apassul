@@ -1029,18 +1029,14 @@ img.visor-midia { background: #fff; }
 .visor-zip-lista { background: #fff; border-radius: 8px; padding: 14px 18px; color: #1d2722; font-size: 13px; }
 .visor-zip-lista ul { margin: 8px 0 0; padding-left: 18px; columns: 2; }
 
-/* ---------- v1.4.10: denúncias em aberto ao lado da ação ---------- */
-.acao-layout { display: flex; gap: 18px; align-items: flex-start; justify-content: center; }
-.acao-layout > .ficha-acao { margin: 0; min-width: 0; flex: 0 1 1100px; }
-.acao-lado { flex: 0 0 340px; position: sticky; top: 12px; max-height: calc(100vh - 110px); display: flex; flex-direction: column; }
-.acao-lado .acao-sugestoes { margin-top: 0; min-height: 0; display: flex; flex-direction: column; background: var(--superficie); border-style: solid; border-color: var(--borda); box-shadow: var(--sombra); padding: 12px; }
-.acao-lado .sug-lista { overflow: auto; min-height: 0; display: grid; gap: 6px; margin-top: 8px; padding-right: 2px; }
-.acao-lado .acao-den.sugerida { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "prot chip botao" "nome nome botao"; gap: 4px 8px; align-items: center; }
-.acao-lado .acao-den.sugerida .prot { grid-area: prot; min-width: 0; }
-.acao-lado .acao-den.sugerida .chip { grid-area: chip; justify-self: start; }
-.acao-lado .acao-den.sugerida .nome { grid-area: nome; font-size: 13px; }
-.acao-lado .acao-den.sugerida .btn { grid-area: botao; }
-.acao-sugestoes .sug-lista { display: grid; gap: 6px; }
+/* ---------- v1.4.11: denúncias em aberto em acordeão, embaixo da lista ---------- */
+.acao-sugestoes .titulo-sug { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; padding: 2px; user-select: none; }
+.acao-sugestoes .titulo-sug::-webkit-details-marker { display: none; }
+.acao-sugestoes .titulo-sug::before { content: ''; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform var(--rapido); margin: 0 4px 0 2px; }
+.acao-sugestoes[open] .titulo-sug::before { transform: rotate(45deg); }
+.acao-sugestoes .titulo-sug:hover { color: var(--marca-escura); }
+details.acao-sugestoes { display: block; }
+.acao-sugestoes .sug-lista { display: grid; gap: 6px; max-height: 460px; overflow: auto; margin-top: 6px; }
 
 /* ---------- v1.4.10: links nos anexos ---------- */
 .anexo-novos { display: grid; grid-template-rows: 1fr 1fr; gap: 8px; min-height: 172px; }

@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.10**.
+- Versão atual: **1.4.11**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -117,6 +117,10 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   Na página da ação, em tela larga (≥ 1600 px), "Denúncias em aberto nestes
   municípios" fica numa coluna à direita que acompanha a rolagem; em tela
   menor continua embaixo da lista de denúncias.
+- 1.4.11: a coluna da direita não agradou. "Denúncias em aberto nestes
+  municípios" voltou para baixo da lista de denúncias da ação, como acordeão
+  (recolhido; clicar no título abre; lembra a última escolha em localStorage
+  `sugestoesAbertas`; mostra até 60, com rolagem).
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no
