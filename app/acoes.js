@@ -13,11 +13,10 @@ const filtrosAcoes = { busca: '', tipo: '', situacao: '', ano: '', quem: '', cul
 const ICONE_PDF = '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 12v6M9.5 15.5 12 18l2.5-2.5"/></svg>';
 const tipoAcao = (id) => M.TIPOS_ACAO.find((t) => t.id === id) || M.TIPOS_ACAO[1];
 const situacaoAcao = (id) => M.SITUACAO_ACAO.find((s) => s.id === id) || M.SITUACAO_ACAO[0];
-const chipTipo = (id) => { const t = tipoAcao(id); return `<span class="chip" style="background:${t.cor};color:${t.texto}">${esc(t.nome)}</span>`; };
 const chipSituacaoAcao = (id) => { const s = situacaoAcao(id); return `<span class="chip" style="background:${s.cor};color:${s.texto}"><span class="bolinha"></span>${esc(s.id)}</span>`; };
 const situacaoCaso = (id) => M.SITUACAO_CASO.find((s) => s.id === id) || M.SITUACAO_CASO[0];
 const chipCaso = (id) => { const s = situacaoCaso(id); return `<span class="chip" style="background:${s.cor};color:${s.texto}"><span class="bolinha"></span>${esc(s.id)}</span>`; };
-const culturasAcao = (a) => [...(a.culturas || []), ...(a.culturasOutras ? [a.culturasOutras] : [])];
+const culturasAcao = (a) => a.culturas || [];
 const quemDe = (a) => [...(a.orgaos || []), ...(a.parceiros || [])];
 const denunciasDaAcao = (a) => (a.denuncias || []).map((id) => denuncias.find((d) => d.id === id)).filter(Boolean);
 const acoesDaDenuncia = (id) => acoes.filter((a) => (a.denuncias || []).includes(id));
@@ -43,13 +42,6 @@ function formatarKg(kg) {
   if (!kg) return '0 kg';
   if (kg >= 1000) return (kg / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' t';
   return Math.round(kg).toLocaleString('pt-BR') + ' kg';
-}
-function resultadoCurto(a) {
-  const r = a.resultado || {};
-  const partes = [];
-  if (r.volume) partes.push(`${r.volume} ${r.unidade || 'kg'}`);
-  if (r.autuacoes) partes.push(`${r.autuacoes} autuaç${r.autuacoes === '1' ? 'ão' : 'ões'}`);
-  return partes.join(' · ');
 }
 // ---------------------------------------------------------------------
 //  Lista de ações
@@ -214,7 +206,7 @@ function telaAcao(p, param) {
         ${campoA('', 'observacoes', { tipo: 'textarea', linhas: 3 })}
       </div></section>
 
-      ${nova ? '' : `<details class="cartao historico-acao"><summary>Histórico <small>${(a.historico || []).length}</small></summary><div class="corpo"><ul class="historico">${(a.historico || []).slice().reverse().map((h) => `<li><time>${new Date(h.quando).toLocaleString('pt-BR')} · ${esc(h.usuario || '')}</time>${esc(h.texto)}</li>`).join('')}</ul></div></details>`}
+      ${nova ? '' : `<details class="cartao historico-acao"><summary>Histórico <small>${(a.historico || []).length}</small></summary><div class="corpo"><ul class="historico">${itensHistorico(a.historico)}</ul></div></details>`}
 
       <div class="barra-salvar">
         <button class="btn primario" id="ac-salvar">${ICONE.salvar}Salvar (Ctrl+S)</button>
@@ -716,11 +708,10 @@ document.addEventListener('anexo-miniatura', (ev) => $$(`[data-tira-anexo="${ev.
 
 // Abas da linha do tempo: "Todas" (conjunta, por data) e uma por ação
 function abasLinhaTempo(d, lista, itens) {
-  const conta = (g) => itens.filter((x) => (x.v ? 'envios' : x.a.id) === g).length;
+  const conta = (g) => itens.filter((x) => x.a.id === g).length;
   const abas = [
     `<button type="button" class="caso-den aba-lt" data-aba="todas"><b>Todas</b> <small>${itens.length}</small></button>`,
     ...lista.map((a) => `<button type="button" class="caso-den aba-lt" data-aba="${esc(a.id)}"><b>${esc(a.codigo)}</b> ${esc(a.titulo)} ${chipCaso((a.casos && a.casos[d.id] || {}).situacao)} <small>${conta(a.id)}</small><span class="aba-abrir" data-acao="${esc(a.id)}" title="Abrir a ação">abrir</span></button>`),
-    ...(itens.some((x) => x.v) ? [`<button type="button" class="caso-den aba-lt" data-aba="envios"><b>Envios anteriores</b> <small>${conta('envios')}</small></button>`] : []),
   ];
   if (abas.length > 2) return `<div class="casos-den abas-lt">${abas.join('')}</div>`;
   // um grupo só: não há o que separar; mostra a ação como antes
@@ -744,8 +735,8 @@ function ligarAbasLinhaTempo() {
   }));
   const ultima = localStorage.getItem('abaLinhaTempo') || 'todas';
   // a última foi uma ação que esta denúncia não tem: abre a primeira ação
-  const primeiraAcao = $$('.aba-lt', caixa).map((b) => b.dataset.aba).find((x) => x !== 'todas' && x !== 'envios');
-  mostrar($(`.aba-lt[data-aba="${CSS.escape(ultima)}"]`, caixa) ? ultima : (ultima !== 'todas' && ultima !== 'envios' && primeiraAcao) || 'todas');
+  const primeiraAcao = $$('.aba-lt', caixa).map((b) => b.dataset.aba).find((x) => x !== 'todas');
+  mostrar($(`.aba-lt[data-aba="${CSS.escape(ultima)}"]`, caixa) ? ultima : (ultima !== 'todas' && primeiraAcao) || 'todas');
 }
 
 // Aba "Envios anteriores" da ficha: os blocos antigos, só para consulta
@@ -787,16 +778,12 @@ function secaoLinhaTempoDenuncia(d) {
   if (!lista.length) return '';
   const itens = lista.flatMap((a) => (a.etapas || []).filter((e) => (e.denuncias || []).includes(d.id)).map((e) => ({ a, e, data: e.data })))
     .sort((x, y) => (x.data || '9999').localeCompare(y.data || '9999'));
-  const item = (x, i) => (x.v ? `<li style="--i:${Math.min(i, 12)}" class="lt-envio" data-grupo="envios">
-        <span class="lt-ponto"></span>
-        <div class="lt-cabeca"><time>${x.v.data ? dataBR(x.v.data) : 'sem data'}</time><span class="marcador destaque">${esc(x.v.quem)}</span>${x.v.situacao ? `<span class="marcador">${esc(x.v.situacao)}</span>` : ''}</div>
-        <div class="lt-texto"><b>${esc(x.v.titulo)}</b>${x.v.texto ? '\n' + esc(x.v.texto) : ''}</div>
-      </li>` : `<li style="--i:${Math.min(i, 12)}" data-grupo="${esc(x.a.id)}">
+  const item = (x, i) => `<li style="--i:${Math.min(i, 12)}" data-grupo="${esc(x.a.id)}">
         <span class="lt-ponto"></span>
         <div class="lt-cabeca"><time>${x.e.data ? dataBR(x.e.data) : 'sem data'}</time><span class="marcador lt-qual-acao" data-acao="${esc(x.a.id)}" title="${esc(x.a.titulo)}" style="cursor:pointer">Ação ${esc(x.a.codigo)}</span>${x.e.quem ? `<span class="marcador destaque">${esc(x.e.quem)}</span>` : ''}</div>
         <div class="lt-texto">${esc(x.e.descricao)}</div>
         ${tirinhaEtapa(x.a, x.e)}
-      </li>`);
+      </li>`;
   return `<section class="cartao"><h3>Linha do tempo das ações <small>${itens.length || ''}</small></h3><div class="corpo">
     ${abasLinhaTempo(d, lista, itens)}
     ${itens.length ? `<ol class="linha-tempo">${itens.map(item).join('')}</ol>` : '<div class="vazio pequeno">As ações ainda não registraram etapas com esta denúncia.</div>'}

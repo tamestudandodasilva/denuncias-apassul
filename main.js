@@ -82,9 +82,8 @@ function resposta(fn) {
 }
 
 const ROTULOS = {
-  status: 'Situação', etapa: 'Etapa', protocolo: 'Protocolo', dataRecebimento: 'Data de recebimento',
+  status: 'Situação', protocolo: 'Protocolo', dataRecebimento: 'Data de recebimento',
   formaRecebimento: 'Forma de recebimento', vinculos: 'Vínculos', culturas: 'Culturas',
-  investigacaoPrivada: 'Investigação privada', proximaAcao: 'Próxima ação', dataProximaAcao: 'Data da próxima ação',
   parceiros: 'Parceiros fiscalizadores', orgaos: 'Órgãos fiscalizadores', operacao: 'Operação', denunciado: 'Dados do denunciado',
   cultivar: 'Espécie/cultivar', codigoDenunciante: 'Código do denunciante', observacoes: 'Observações', ano: 'Ano',
 };
@@ -148,8 +147,7 @@ function migrarDados(b) {
     for (const d of b.denuncias || []) {
       if (d.denunciado.cpf === undefined) { d.denunciado.cpf = ''; }
       if (Modelo.moverDocumentos(d.denunciado)) {
-        d.historico = d.historico || [];
-        d.historico.push({ quando: agora, usuario: 'Sistema', texto: 'CPF passou para o campo próprio (estava junto com o CNPJ)' });
+        Modelo.anotar(d, 'CPF passou para o campo próprio (estava junto com o CNPJ)', 'Sistema', agora);
       }
     }
     b.migracoes.cpfSeparado = true;
@@ -161,8 +159,7 @@ function migrarDados(b) {
       if (!d.orgao) continue;
       const antes = Modelo.arrumarOrgaos(d.orgao);
       if (antes !== null) {
-        d.historico = d.historico || [];
-        d.historico.push({ quando: agora, usuario: 'Sistema', texto: `Órgãos padronizados: “${antes}” → “${d.orgao.orgaos || '(nenhum)'}”${d.orgao.operacao ? ` · operação: ${d.orgao.operacao}` : ''}` });
+        Modelo.anotar(d, `Órgãos padronizados: “${antes}” → “${d.orgao.orgaos || '(nenhum)'}”${d.orgao.operacao ? ` · operação: ${d.orgao.operacao}` : ''}`, 'Sistema', agora);
       }
     }
     b.migracoes.orgaos = true;
@@ -175,8 +172,7 @@ function migrarDados(b) {
       const antes = d.parceiros || {};
       d.parceiros = Modelo.converterParceiros(antes);
       if (d.parceiros.length) {
-        d.historico = d.historico || [];
-        d.historico.push({ quando: agora, usuario: 'Sistema', texto: `Parceiros separados em blocos: ${d.parceiros.map((x) => x.parceiro || '(sem nome)').join(', ')} (antes: “${antes.status || ''}”)` });
+        Modelo.anotar(d, `Parceiros separados em blocos: ${d.parceiros.map((x) => x.parceiro || '(sem nome)').join(', ')} (antes: “${antes.status || ''}”)`, 'Sistema', agora);
       }
     }
     b.migracoes.parceirosLista = true;
@@ -189,8 +185,7 @@ function migrarDados(b) {
       Object.assign(d, Modelo.converterOrgaos(d.orgao));
       delete d.orgao;
       if (d.orgaos.length) {
-        d.historico = d.historico || [];
-        d.historico.push({ quando: agora, usuario: 'Sistema', texto: `Órgãos separados em blocos: ${d.orgaos.map((x) => x.orgao || '(sem nome)').join(', ')}` });
+        Modelo.anotar(d, `Órgãos separados em blocos: ${d.orgaos.map((x) => x.orgao || '(sem nome)').join(', ')}`, 'Sistema', agora);
       }
     }
     b.migracoes.orgaosBlocos = true;
@@ -221,8 +216,7 @@ function migrarDados(b) {
         notas.push(`${m[1]}: situação volta a ${m[2]} (tinha sido mudada pela ação)`);
       }
       if (notas.length) {
-        d.historico = d.historico || [];
-        for (const n of notas) d.historico.push({ quando: agora, usuario: 'Sistema', texto: n });
+        for (const n of notas) Modelo.anotar(d, n, 'Sistema', agora);
         d.atualizadoEm = agora;
       }
     }
@@ -234,8 +228,7 @@ function migrarDados(b) {
     for (const d of b.denuncias || []) {
       const movido = Modelo.retirarAndamento(d);
       if (movido) {
-        d.historico = d.historico || [];
-        d.historico.push({ quando: agora, usuario: 'Sistema', texto: `Bloco “Andamento” retirado da ficha; passado para Observações gerais: ${movido}` });
+        Modelo.anotar(d, `Bloco “Andamento” retirado da ficha; passado para Observações gerais: ${movido}`, 'Sistema', agora);
       }
     }
     b.migracoes.andamentoRetirado = true;
@@ -255,12 +248,34 @@ function migrarDados(b) {
     mudou = true;
   }
   if (Modelo.completarCadastros(b.cadastros, b.denuncias, b.acoes)) mudou = true;
+  if (tirarDenunciasSumidas(b, 'Sistema')) mudou = true;
   Modelo.definirCadastros(b.cadastros);
   return mudou;
 }
 
+// Ação que aponta para denúncia que não existe mais (excluída, ou trocada por importação):
+// tira das denúncias atendidas, dos casos e das etapas. Devolve quantas ações mudaram.
+function tirarDenunciasSumidas(b, usuario, anotarNaAcao = true) {
+  const ids = new Set((b.denuncias || []).map((d) => d.id));
+  let n = 0;
+  for (const a of b.acoes || []) {
+    const sumidas = (a.denuncias || []).filter((id) => !ids.has(id));
+    const etapasSujas = (a.etapas || []).some((e) => (e.denuncias || []).some((id) => !ids.has(id)));
+    if (!sumidas.length && !etapasSujas) continue;
+    a.denuncias = (a.denuncias || []).filter((id) => ids.has(id));
+    for (const id of Object.keys(a.casos || {})) if (!ids.has(id)) delete a.casos[id];
+    for (const e of a.etapas || []) e.denuncias = (e.denuncias || []).filter((id) => ids.has(id));
+    if (sumidas.length && anotarNaAcao) Modelo.anotar(a, `${sumidas.length} denúncia(s) que não existem mais saíram da ação`, usuario);
+    n++;
+  }
+  return n;
+}
+
+// Banco vazio já com todas as migrações marcadas: elas rodam sobre listas vazias
 function bancoNovo() {
-  return { versao: 2, criadoEm: new Date().toISOString(), denuncias: [], acoes: [], usuarios: [], migracoes: { cpfSeparado: true, orgaos: true, parceirosLista: true, orgaosBlocos: true, andamentoRetirado: true, blocosDasAcoes: true, blocosDasAcoesRetirados: true }, cadastros: Modelo.cadastrosPadrao() };
+  const b = { versao: 2, criadoEm: new Date().toISOString(), denuncias: [], acoes: [], usuarios: [], cadastros: Modelo.cadastrosPadrao() };
+  migrarDados(b);
+  return b;
 }
 
 function iniciarSessao(u) {
@@ -447,7 +462,8 @@ ipcMain.handle('salvar', resposta((d) => {
     else if (lista.some((x) => Modelo.chaveProtocolo(x.protocolo) === Modelo.chaveProtocolo(reg.protocolo))) throw new Error(`O protocolo ${reg.protocolo} já existe.`);
     reg.criadoEm = agora;
     delete reg.anexos; delete reg.anexosRemovidos; // anexos só entram por 'anexar'
-    reg.historico = [{ quando: agora, usuario: quem(), texto: `Denúncia registrada (situação: ${reg.status})` }];
+    reg.historico = [];
+    Modelo.anotar(reg, `Denúncia registrada (situação: ${reg.status})`, quem(), agora);
     lista.push(reg);
   } else {
     const i = lista.findIndex((x) => x.id === reg.id);
@@ -456,12 +472,15 @@ ipcMain.handle('salvar', resposta((d) => {
     if (Modelo.chaveProtocolo(reg.protocolo) !== Modelo.chaveProtocolo(antes.protocolo) && lista.some((x) => x.id !== reg.id && Modelo.chaveProtocolo(x.protocolo) === Modelo.chaveProtocolo(reg.protocolo))) {
       throw new Error(`O protocolo ${reg.protocolo} já existe.`);
     }
+    // o que não se edita na ficha fica como está no banco
+    reg.numero = antes.numero;
+    reg.criadoEm = antes.criadoEm;
     const mudancas = descreverMudancas(antes, reg);
     // anexos são gravados na hora, por fora da ficha: ficam como estão no banco
     if (antes.anexos) reg.anexos = antes.anexos; else delete reg.anexos;
     if (antes.anexosRemovidos) reg.anexosRemovidos = antes.anexosRemovidos; else delete reg.anexosRemovidos;
     reg.historico = [...(antes.historico || [])];
-    if (mudancas.length) reg.historico.push({ quando: agora, usuario: quem(), texto: 'Alterado: ' + mudancas.join('; ') });
+    if (mudancas.length) Modelo.anotar(reg, 'Alterado: ' + mudancas.join('; '), quem(), agora);
     lista[i] = reg;
   }
   banco.gravar();
@@ -522,8 +541,7 @@ ipcMain.handle('salvarCadastro', resposta((tipo, item) => {
         const blocos = (d[tipo] || []).filter((x) => x[chave] === reg.nome);
         if (!blocos.length) continue;
         blocos.forEach((x) => { x[chave] = nome; });
-        d.historico = d.historico || [];
-        d.historico.push({ quando: agora, usuario: quem(), texto: `${um === 'órgão' ? 'Órgão' : 'Parceiro'} renomeado no cadastro: “${reg.nome}” → “${nome}”` });
+        Modelo.anotar(d, `${um === 'órgão' ? 'Órgão' : 'Parceiro'} renomeado no cadastro: “${reg.nome}” → “${nome}”`, quem(), agora);
       }
       for (const a of acoesAbertas()) {
         const l = a[tipo] || [];
@@ -574,7 +592,11 @@ ipcMain.handle('excluir', resposta((id) => {
   banco.backup('antes-excluir');
   banco.banco.excluidas = banco.banco.excluidas || [];
   banco.banco.excluidas.push({ ...lista[i], excluidaEm: new Date().toISOString(), excluidaPor: quem() });
-  lista.splice(i, 1);
+  const excluida = lista.splice(i, 1)[0];
+  for (const a of acoesAbertas()) {
+    if ((a.denuncias || []).includes(id)) registrarNaAcao(a, `Denúncia ${excluida.protocolo} excluída: saiu desta ação`);
+  }
+  tirarDenunciasSumidas(banco.banco, quem(), false);
   banco.gravar();
   return true;
 }));
@@ -653,10 +675,7 @@ function limparAcao(a) {
   };
 }
 
-function registrarNaAcao(a, txt) {
-  a.historico = a.historico || [];
-  a.historico.push({ quando: new Date().toISOString(), usuario: quem(), texto: txt });
-}
+const registrarNaAcao = (a, txt) => Modelo.anotar(a, txt, quem());
 
 ipcMain.handle('listarAcoes', resposta(() => {
   exigirAberto();
@@ -673,8 +692,7 @@ function refletirNasDenuncias(antes, reg, mudarSituacao, agora) {
   const anotar = (id, txt) => {
     const d = banco.banco.denuncias.find((x) => x.id === id);
     if (!d) return null;
-    d.historico = d.historico || [];
-    d.historico.push({ quando: agora, usuario: quem(), texto: txt });
+    Modelo.anotar(d, txt, quem(), agora);
     d.atualizadoEm = agora;
     alteradas.set(d.id, d);
     return d;
@@ -766,12 +784,8 @@ function donoDoAnexo(tipo, id) {
   throw new Error('Tipo de anexo desconhecido.');
 }
 
-function registrarNoDono(tipo, dono, txt) {
-  if (tipo === 'acao') registrarNaAcao(dono, txt);
-  else {
-    dono.historico = dono.historico || [];
-    dono.historico.push({ quando: new Date().toISOString(), usuario: quem(), texto: txt });
-  }
+function registrarNoDono(dono, txt) {
+  Modelo.anotar(dono, txt, quem());
   dono.atualizadoEm = new Date().toISOString();
 }
 
@@ -808,21 +822,23 @@ function guardarAnexos(tipo, id, arquivos, etapa) {
   const dono = donoDoAnexo(tipo, id); // pode ter mudado enquanto a janela de escolha estava aberta
   if (novos.length) {
     dono.anexos = [...(dono.anexos || []), ...novos];
-    registrarNoDono(tipo, dono, `Anexado: ${novos.map((x) => x.nome).join(', ')}`);
+    registrarNoDono(dono, `Anexado: ${novos.map((x) => x.nome).join(', ')}`);
     banco.gravar();
   }
   return { dono, grandes, novos: novos.map((x) => x.id) };
 }
 
+// só "Todos os arquivos": com mais opções o Windows abria filtrando por fotos
+const escolherParaAnexar = () => dialog.showOpenDialog(janela, {
+  title: 'Escolha os arquivos para anexar',
+  properties: ['openFile', 'multiSelections'],
+  filters: [{ name: 'Todos os arquivos', extensions: ['*'] }],
+});
+
 ipcMain.handle('anexar', resposta(async (tipo, id) => {
   exigirAberto();
   donoDoAnexo(tipo, id);
-  const r = await dialog.showOpenDialog(janela, {
-    title: 'Escolha os arquivos para anexar',
-    properties: ['openFile', 'multiSelections'],
-    // só "Todos os arquivos": com mais opções o Windows abria filtrando por fotos
-    filters: [{ name: 'Todos os arquivos', extensions: ['*'] }],
-  });
+  const r = await escolherParaAnexar();
   if (r.canceled || !r.filePaths.length) return { dono: donoDoAnexo(tipo, id), grandes: [], novos: [] };
   return guardarAnexos(tipo, id, r.filePaths.map((arq) => ({
     nome: path.basename(arq), tamanho: fs.statSync(arq).size, ler: () => fs.readFileSync(arq),
@@ -833,11 +849,7 @@ ipcMain.handle('anexar', resposta(async (tipo, id) => {
 // Janela "Registrar etapa": escolhe os arquivos, mas só grava depois de registrar a etapa
 ipcMain.handle('escolherArquivos', resposta(async () => {
   exigirAberto();
-  const r = await dialog.showOpenDialog(janela, {
-    title: 'Escolha os arquivos para anexar',
-    properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'Todos os arquivos', extensions: ['*'] }],
-  });
+  const r = await escolherParaAnexar();
   if (r.canceled) return { arquivos: [], grandes: [] };
   const arquivos = [];
   const grandes = [];
@@ -952,7 +964,7 @@ ipcMain.handle('anexarLink', resposta(async (tipo, id, dados) => {
   if (anexo.imagem) banco.gravarAnexo(anexo.id, previa.imagem);
   const dono = donoDoAnexo(tipo, id);
   dono.anexos = [...(dono.anexos || []), anexo];
-  registrarNoDono(tipo, dono, `Link anexado: ${anexo.url}${descricao ? ` (${descricao})` : ''}`);
+  registrarNoDono(dono, `Link anexado: ${anexo.url}${descricao ? ` (${descricao})` : ''}`);
   banco.gravar();
   return { dono, grandes: [], novos: [anexo.id] };
 }));
@@ -1118,7 +1130,7 @@ ipcMain.handle('removerAnexo', resposta((tipo, id, anexoId) => {
   if (i < 0) throw new Error('Anexo não encontrado.');
   const [tirado] = dono.anexos.splice(i, 1);
   dono.anexosRemovidos = [...(dono.anexosRemovidos || []), { ...tirado, removidoEm: new Date().toISOString(), removidoPor: quem() }];
-  registrarNoDono(tipo, dono, `Anexo removido: ${tirado.nome}`);
+  registrarNoDono(dono, `Anexo removido: ${tirado.nome}`);
   banco.gravar();
   return dono;
 }));
@@ -1228,8 +1240,7 @@ ipcMain.handle('aplicarLote', resposta((lote) => {
       d[grupo][campo] = valor;
     }
     d.atualizadoEm = agora;
-    d.historico = d.historico || [];
-    d.historico.push({ quando: agora, usuario: quem() + ' (padronização)', texto: item.texto || 'Dados padronizados' });
+    Modelo.anotar(d, item.texto || 'Dados padronizados', quem() + ' (padronização)', agora);
     alteradas.push(d);
   }
   banco.gravar();
@@ -1250,15 +1261,11 @@ ipcMain.handle('ignorarPadronizacao', resposta((chave, ignorar = true) => {
   return p;
 }));
 
-ipcMain.handle('escolherPlanilha', resposta(async () => {
-  exigirAdmin();
-  const r = await dialog.showOpenDialog(janela, {
-    title: 'Escolha a planilha de denúncias',
-    filters: [{ name: 'Planilhas Excel', extensions: ['xlsx', 'xlsm'] }],
-    properties: ['openFile'],
-  });
+async function escolherUmaPlanilha(titulo) {
+  const r = await dialog.showOpenDialog(janela, { title: titulo, filters: [{ name: 'Planilhas Excel', extensions: ['xlsx', 'xlsm'] }], properties: ['openFile'] });
   return r.canceled ? null : r.filePaths[0];
-}));
+}
+ipcMain.handle('escolherPlanilha', resposta(() => { exigirAdmin(); return escolherUmaPlanilha('Escolha a planilha de denúncias'); }));
 
 // ---------- Denunciantes (lista protegida: só administrador, com a senha de novo) ----------
 // banco.denunciantes = [{ id, codigo, empresa, nomes: [], observacao, ... }]
@@ -1339,15 +1346,7 @@ ipcMain.handle('importarDenunciantes', resposta(async (arquivo, senha, modo) => 
   return { resumo, lista: ordenarDenunciantes() };
 }));
 
-ipcMain.handle('escolherPlanilhaDenunciantes', resposta(async () => {
-  exigirDenunciantes();
-  const r = await dialog.showOpenDialog(janela, {
-    title: 'Escolha a planilha de códigos dos denunciantes',
-    filters: [{ name: 'Planilhas Excel', extensions: ['xlsx', 'xlsm'] }],
-    properties: ['openFile'],
-  });
-  return r.canceled ? null : r.filePaths[0];
-}));
+ipcMain.handle('escolherPlanilhaDenunciantes', resposta(() => { exigirDenunciantes(); return escolherUmaPlanilha('Escolha a planilha de códigos dos denunciantes'); }));
 
 // modo: 'previa' (só lê e resume) | 'substituir' | 'acrescentar'
 ipcMain.handle('importarPlanilha', resposta(async (arquivo, senha, modo) => {
@@ -1356,7 +1355,16 @@ ipcMain.handle('importarPlanilha', resposta(async (arquivo, senha, modo) => {
   if (modo === 'previa') return { resumo };
   banco.backup('antes-importar');
   if (modo === 'substituir') {
+    const porProtocolo = new Map(banco.banco.denuncias.map((d) => [Modelo.chaveProtocolo(d.protocolo), d]));
+    for (const d of denuncias) {
+      const velha = porProtocolo.get(Modelo.chaveProtocolo(d.protocolo));
+      if (!velha) continue;
+      d.id = velha.id;
+      if (velha.anexos) d.anexos = velha.anexos;
+      if (velha.anexosRemovidos) d.anexosRemovidos = velha.anexosRemovidos;
+    }
     banco.banco.denuncias = denuncias;
+    tirarDenunciasSumidas(banco.banco, quem());
   } else {
     const existentes = new Set(banco.banco.denuncias.map((d) => Modelo.chaveProtocolo(d.protocolo)));
     let numero = Modelo.proximoNumero(banco.banco.denuncias);
@@ -1425,6 +1433,7 @@ ipcMain.handle('restaurarBackup', resposta((arquivo, credenciais) => {
   for (const c of (copia.cadastros && copia.cadastros.culturas) || []) if (!cadAtual.culturas.some((x) => x.id === c.id)) cadAtual.culturas.push(c);
   Modelo.completarCadastros(cadAtual, b.denuncias, b.acoes);
   Modelo.definirCadastros(b.cadastros);
+  tirarDenunciasSumidas(b, quem());
   banco.gravar();
   return { total: b.denuncias.length };
 }));

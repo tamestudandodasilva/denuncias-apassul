@@ -34,6 +34,8 @@ function primeiraData(txt) {
   }
   return '';
 }
+// Linhas do histórico (a mais nova primeiro)
+const itensHistorico = (h) => (h || []).slice().reverse().map((x) => `<li><time>${new Date(x.quando).toLocaleString('pt-BR')} · ${esc(x.usuario || '')}</time>${esc(x.texto)}</li>`).join('');
 const statusInfo = (id) => M.STATUS.find((s) => s.id === id) || M.STATUS[M.STATUS.length - 1];
 function chip(id, extra = '') {
   const s = statusInfo(id);
@@ -1192,13 +1194,13 @@ function telaFicha(p, existente) {
       <section class="cartao"><h3>Pronta para envio?${ajuda('Com tudo preenchido, a denúncia pode ser marcada como VÁLIDA e enviada. Faltando itens, costuma ficar como NÃO ENVIADA ou INVESTIGAR.')}</h3><div class="corpo" id="painel-checklist"></div></section>
       <section class="cartao"><h3>Possíveis ligações${ajuda('Outras denúncias com o mesmo CNPJ, CPF, telefone, nome, empresa ou local.')} <small id="n-ligacoes"></small></h3><div class="corpo" id="painel-ligacoes"></div></section>
       ${nova ? '' : cartaoAcoesDaDenuncia(d)}
-      ${nova ? '' : `<section class="cartao"><h3>Histórico</h3><div class="corpo"><ul class="historico">${(d.historico || []).slice().reverse().map((h) => `<li><time>${new Date(h.quando).toLocaleString('pt-BR')} · ${esc(h.usuario || '')}</time>${esc(h.texto)}</li>`).join('')}</ul></div></section>`}
+      ${nova ? '' : `<section class="cartao"><h3>Histórico</h3><div class="corpo"><ul class="historico">${itensHistorico(d.historico)}</ul></div></section>`}
     </aside>
   </div>
   </div>`;
 
   const fontes = fontesSugestoes();
-  $$('[data-sug]', p).filter((inp) => !inp.closest('#lista-parceiros')).forEach((inp) => autocompletar(inp, { fonte: fontes[inp.dataset.sug] }));
+  $$('[data-sug]', p).forEach((inp) => autocompletar(inp, { fonte: fontes[inp.dataset.sug] }));
 
   // anexos são gravados na hora, por fora do Salvar da ficha
   if (!nova) {
@@ -1209,7 +1211,7 @@ function telaFicha(p, existente) {
       if (ficha.original) { ficha.original.anexos = reg.anexos; ficha.original.historico = reg.historico; }
       $('#n-anexos-den').textContent = (reg.anexos || []).length || '';
       const h = $('.lateral-ficha .historico');
-      if (h) h.innerHTML = (reg.historico || []).slice().reverse().map((x) => `<li><time>${new Date(x.quando).toLocaleString('pt-BR')} · ${esc(x.usuario || '')}</time>${esc(x.texto)}</li>`).join('');
+      if (h) h.innerHTML = itensHistorico(reg.historico);
     });
   }
 
@@ -1221,73 +1223,6 @@ function telaFicha(p, existente) {
     e.textContent = 'Alterações não salvas';
     e.classList.add('sujo');
   };
-  // ---- órgãos e parceiros: um bloco para cada um ----
-  const TIPOS_BLOCO = {
-    orgaos: { chave: 'orgao', nomes: ativosDe('orgaos'), um: 'órgão', novo: M.novoOrgao, rotSit: 'Situação no órgão', rotProt: 'Protocolo no órgão', vazio: 'Nenhum órgão acionado nesta denúncia.' },
-    parceiros: { chave: 'parceiro', nomes: ativosDe('parceiros'), um: 'parceiro', novo: M.novoParceiro, rotSit: 'Situação no parceiro', rotProt: 'Protocolo do parceiro', vazio: 'Nenhum parceiro acionado nesta denúncia.' },
-  };
-  const blocoHtml = (lista, t, x, i) => {
-    const pre = `${lista}.${i}.`;
-    const sel = `<select data-c="${pre}${t.chave}" class="sel-bloco"><option value="">Escolha o ${t.um}…</option>${t.nomes.map((n) => `<option ${n === x[t.chave] ? 'selected' : ''}>${esc(n)}</option>`).join('')}${x[t.chave] && !t.nomes.includes(x[t.chave]) ? `<option selected>${esc(x[t.chave])}</option>` : ''}</select>`;
-    return `<div class="bloco-item" data-i="${i}">
-      <div class="bloco-topo"><span class="num-bloco">${i + 1}</span>${sel}<button type="button" class="btn pequeno perigo tirar-bloco" title="Remover este ${t.um}">Remover</button></div>
-      <div class="grade g3">
-        ${campo(t.rotProt, pre + 'protocolo', lista === 'orgaos' ? { ph: '21210.002230/2022-21' } : {})}
-        ${campo('Datas de envio', pre + 'datasEnvio', { ph: 'dd/mm/aaaa' })}
-        ${campo(t.rotSit, pre + 'situacao', { tipo: 'select', opcoes: ['', ...M.SITUACAO_ORGAO] })}
-        ${campo('Data de retorno', pre + 'dataRetorno', { tipo: 'date' })}
-        ${campo('Resumo do retorno', pre + 'resumo', { sugestoes: 'resumos' })}
-        ${campo('Volume apreendido', pre + 'volume')}
-        ${campo('Retorno recebido', pre + 'retorno', { tipo: 'textarea', classe: 'ocupa2', linhas: 2 })}
-        ${campo('Observação', pre + 'observacao', { tipo: 'textarea', linhas: 2 })}
-      </div></div>`;
-  };
-  const atualizarBotaoBloco = (lista) => {
-    const t = TIPOS_BLOCO[lista];
-    const usados = new Set(ficha.d[lista].map((x) => x[t.chave]));
-    const b = $('#btn-add-' + lista);
-    b.innerHTML = `${ICONE.mais}${ficha.d[lista].length ? `Adicionar outro ${t.um}` : `Adicionar ${t.um}`}`;
-    b.disabled = t.nomes.every((n) => usados.has(n));
-    b.title = b.disabled ? `Todos os ${t.um === 'órgão' ? 'órgãos' : 'parceiros'} já estão na lista` : '';
-  };
-  const desenharBlocos = (lista) => {
-    const t = TIPOS_BLOCO[lista];
-    const itens = ficha.d[lista];
-    const caixa = $('#lista-' + lista);
-    caixa.innerHTML = itens.length ? itens.map((x, i) => blocoHtml(lista, t, x, i)).join('') : `<div class="vazio pequeno">${t.vazio}</div>`;
-    $$('[data-sug]', caixa).forEach((inp) => autocompletar(inp, { fonte: fontes[inp.dataset.sug] }));
-    $$('.tirar-bloco', caixa).forEach((b) => b.addEventListener('click', async () => {
-      const i = +b.closest('.bloco-item').dataset.i;
-      const x = itens[i];
-      const temDados = Object.entries(x).some(([k, v]) => k !== t.chave && v);
-      if (temDados && !(await confirmar(`Remover ${x[t.chave] || 'este ' + t.um}?`, 'Os dados preenchidos neste bloco serão apagados ao salvar.', 'Remover', true))) return;
-      itens.splice(i, 1);
-      marcarSujo(); desenharBlocos(lista); atualizarLaterais();
-    }));
-    $$('.sel-bloco', caixa).forEach((sel) => sel.addEventListener('change', () => atualizarBotaoBloco(lista)));
-    atualizarBotaoBloco(lista);
-  };
-  $$('.ir-cadastros', p).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); ir('cadastros'); }));
-  if (!Array.isArray(ficha.d.parceiros)) ficha.d.parceiros = M.converterParceiros(ficha.d.parceiros);
-  if (!Array.isArray(ficha.d.orgaos)) { Object.assign(ficha.d, M.converterOrgaos(ficha.d.orgao)); delete ficha.d.orgao; }
-  for (const lista of Object.keys(TIPOS_BLOCO)) {
-    if (!$('#btn-add-' + lista)) continue; // seções de órgãos/parceiros saíram da ficha (1.4.16)
-    $('#btn-add-' + lista).addEventListener('click', () => {
-      const t = TIPOS_BLOCO[lista];
-      const usados = new Set(ficha.d[lista].map((x) => x[t.chave]));
-      // já sugere o próximo nome que ainda não está na lista
-      ficha.d[lista].push(t.novo(ficha.d[lista].length ? '' : ''));
-      marcarSujo(); desenharBlocos(lista);
-      const blocos = $$('#lista-' + lista + ' .bloco-item');
-      const ult = blocos[blocos.length - 1];
-      ult.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      const sel = $('.sel-bloco', ult);
-      [...sel.options].forEach((o) => { if (o.value && usados.has(o.value)) o.disabled = true; });
-      sel.focus();
-    });
-    desenharBlocos(lista);
-  }
-
   form.addEventListener('input', (e) => {
     const el = e.target;
     if (el.id === 'mun-busca') return;
@@ -1620,27 +1555,33 @@ async function restaurarCopia() {
   }
 }
 
+// Lê a prévia de uma planilha; se ela tiver senha, pede até acertar ou cancelar.
+// Devolve { senha, previa } ou null (cancelou).
+async function lerPlanilhaComSenha(ler) {
+  let senha = '';
+  for (;;) {
+    try {
+      return { senha, previa: await aguarde('Lendo a planilha…', () => ler(senha)) };
+    } catch (err) {
+      if (err.codigo !== 'SENHA') throw err;
+      const r = await dialogo({
+        titulo: 'Planilha protegida', html: senha ? '<span style="color:var(--perigo)">Senha incorreta.</span> Tente de novo.' : 'Esta planilha tem senha. Digite a senha do Excel para ler os dados.',
+        entrada: { tipo: 'password', dica: 'Senha da planilha' },
+        botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: 'Abrir', valor: true, classe: 'primario' }],
+      });
+      if (!r.valor) return null;
+      senha = r.texto;
+    }
+  }
+}
+
 async function importar() {
   try {
     const arquivo = await chamar('escolherPlanilha');
     if (!arquivo) return;
-    let senha = '';
-    let previa;
-    for (;;) {
-      try {
-        previa = await aguarde('Lendo a planilha…', () => chamar('importarPlanilha', arquivo, senha, 'previa'));
-        break;
-      } catch (err) {
-        if (err.codigo !== 'SENHA') throw err;
-        const r = await dialogo({
-          titulo: 'Planilha protegida', html: senha ? '<span style="color:var(--perigo)">Senha incorreta.</span> Tente de novo.' : 'Esta planilha tem senha. Digite a senha do Excel para ler os dados.',
-          entrada: { tipo: 'password', dica: 'Senha da planilha' },
-          botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: 'Abrir', valor: true, classe: 'primario' }],
-        });
-        if (!r.valor) return;
-        senha = r.texto;
-      }
-    }
+    const lida = await lerPlanilhaComSenha((senha) => chamar('importarPlanilha', arquivo, senha, 'previa'));
+    if (!lida) return;
+    const { senha, previa } = lida;
     const rs = previa.resumo;
     const linhas = M.STATUS.filter((s) => rs.porStatus[s.id]).map((s) => `<tr><td style="padding:3px 8px 3px 0">${chip(s.id)}</td><td style="text-align:right">${rs.porStatus[s.id]}</td></tr>`).join('');
     const botoes = [{ rotulo: 'Cancelar', valor: null }];
@@ -1651,7 +1592,7 @@ async function importar() {
       html: `<table>${linhas}</table>
         ${rs.aConferir ? `<p>${rs.aConferir} ficarão marcadas para conferência (sem cor ou cor fora da legenda).</p>` : ''}
         ${rs.colunasNaoEncontradas.length ? `<p style="color:var(--alerta)">Colunas não encontradas: ${esc(rs.colunasNaoEncontradas.join(', '))}</p>` : ''}
-        ${denuncias.length ? `<p><b>Já existem ${denuncias.length} denúncias no sistema.</b> “Acrescentar” só inclui protocolos que ainda não existem e <b>mantém</b> tudo o que já foi editado e padronizado. “Substituir tudo” apaga as atuais e volta ao que está na planilha (com cópia de segurança antes).</p>` : ''}`,
+        ${denuncias.length ? `<p><b>Já existem ${denuncias.length} denúncias no sistema.</b> “Acrescentar” só inclui protocolos que ainda não existem e <b>mantém</b> tudo o que já foi editado e padronizado. “Substituir tudo” apaga as atuais e volta ao que está na planilha (com cópia de segurança antes); os protocolos que continuam na planilha mantêm as ações e os anexos.</p>` : ''}`,
       botoes,
     });
     if (!r.valor) return;
@@ -1882,20 +1823,9 @@ async function importarDenunciantes(p, depois) {
   try {
     const arquivo = await chamar('escolherPlanilhaDenunciantes');
     if (!arquivo) return;
-    let senha = '';
-    let previa;
-    for (;;) {
-      try { previa = await aguarde('Lendo a planilha…', () => chamar('importarDenunciantes', arquivo, senha, 'previa')); break; } catch (err) {
-        if (err.codigo !== 'SENHA') throw err;
-        const r = await dialogo({
-          titulo: 'Planilha protegida', html: senha ? '<span style="color:var(--perigo)">Senha incorreta.</span> Tente de novo.' : 'Esta planilha tem senha. Digite a senha do Excel para ler os dados.',
-          entrada: { tipo: 'password', dica: 'Senha da planilha' },
-          botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: 'Abrir', valor: true, classe: 'primario' }],
-        });
-        if (!r.valor) return;
-        senha = r.texto;
-      }
-    }
+    const lida = await lerPlanilhaComSenha((senha) => chamar('importarDenunciantes', arquivo, senha, 'previa'));
+    if (!lida) return;
+    const { senha, previa } = lida;
     const rs = previa.resumo;
     const tem = denunciantesLista.length;
     const botoes = [{ rotulo: 'Cancelar', valor: null }];

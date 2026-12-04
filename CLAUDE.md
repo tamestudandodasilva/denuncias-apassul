@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.19**.
+- Versão atual: **1.4.20**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -247,6 +247,21 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   Cadastros, cada pessoa aparece com o seu código e quantas denúncias o usam.
   As denúncias antigas ficam como estão. A sigla sai do nome: mudar o nome ou
   incluir alguém com a mesma inicial pode mudar a sigla.
+- 1.4.20: **revisão geral (sem mudança visual)**.
+  - Histórico: anote SEMPRE com `Modelo.anotar(reg, texto, usuario, quando)`
+    (main: `registrarNaAcao`/`registrarNoDono` usam ele); na tela,
+    `itensHistorico(lista)` desenha.
+  - `tirarDenunciasSumidas(b, usuario)` (main) tira das ações (denúncias,
+    casos, etapas) os ids de denúncias que não existem mais. Roda ao excluir,
+    ao importar com "Substituir", ao restaurar e em toda `migrarDados`.
+  - Importar "Substituir": mesmo protocolo mantém o id e os anexos.
+  - `salvar` denúncia: `numero` e `criadoEm` vêm do banco, nunca da tela.
+  - `bancoNovo()` roda `migrarDados` (as marcas de migração não são mais
+    listadas à mão: migração nova só precisa existir em `migrarDados`).
+  - Um só diálogo de planilha (`escolherUmaPlanilha`), de anexos
+    (`escolherParaAnexar`) e de senha de planilha (`lerPlanilhaComSenha`).
+  - Saíram: editor de blocos de órgãos/parceiros da ficha, `chipTipo`,
+    `resultadoCurto`, restos de "envios" na linha do tempo, rótulos antigos.
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no

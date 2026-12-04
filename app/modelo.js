@@ -393,14 +393,18 @@
   // "6-v", "6 - V", " 6 -V " → "6 - V"; "6" → "6"
   const chaveCodigoDen = (t) => { const m = String(t || '').trim().match(/^(\d+)\s*(?:-\s*([A-Za-z0-9]+))?/); return m ? m[1] + (m[2] ? ' - ' + m[2].toUpperCase() : '') : ''; };
 
+  // Uma linha no histórico de uma denúncia ou ação (o único jeito de anotar)
+  function anotar(reg, texto, usuario = 'Sistema', quando = new Date().toISOString()) {
+    if (!Array.isArray(reg.historico)) reg.historico = [];
+    reg.historico.push({ quando, usuario, texto });
+    return reg;
+  }
+
   // O campo "Outras culturas" saiu (1.4.16): o texto vira cultura da lista, marcada.
   function absorverOutrasCulturas(cad, denuncias, acoes) {
     let n = 0;
     const agora = new Date().toISOString();
-    const nota = (reg, txt, nomes) => {
-      reg.historico = reg.historico || [];
-      reg.historico.push({ quando: agora, usuario: 'Sistema', texto: `“Outras culturas” (${txt}) passou para a lista de culturas: ${nomes.join(', ')}` });
-    };
+    const nota = (reg, txt, nomes) => anotar(reg, `“Outras culturas” (${txt}) passou para a lista de culturas: ${nomes.join(', ')}`, 'Sistema', agora);
     for (const d of denuncias || []) {
       if (!d.culturas || typeof d.culturas !== 'object') { d.culturas = {}; n++; continue; }
       if (!('outras' in d.culturas)) continue;
@@ -550,7 +554,7 @@
     STATUS, STATUS_ABERTOS, ETAPAS, FORMAS, CULTURAS, ORGAOS, OPERACOES, PARCEIROS, SITUACAO_ORGAO, RESUMOS_RETORNO,
     novaDenuncia, chaveProtocolo, proximoProtocolo, proximoNumero, lerCoordenadas, soDigitos, checklist,
     lerOrgaos, arrumarOrgaos, novoOrgao, converterOrgaos, separarPorRotulo, novoParceiro, converterParceiros, formatarCPF, formatarCNPJ, cpfValido, cnpjValido, separarDocumentos, moverDocumentos,
-    ORGAOS_PADRAO, PARCEIROS_PADRAO, CAMPOS_CADASTRO, CHAVE_BLOCO, chaveNome, novoCadastro, cadastrosPadrao, completarCadastros, definirCadastros, CULTURAS_PADRAO, acharOuCriarCultura, siglasDenunciantes, chaveCodigoDen, retirarAndamento,
+    ORGAOS_PADRAO, PARCEIROS_PADRAO, CAMPOS_CADASTRO, CHAVE_BLOCO, chaveNome, novoCadastro, cadastrosPadrao, completarCadastros, definirCadastros, CULTURAS_PADRAO, acharOuCriarCultura, siglasDenunciantes, chaveCodigoDen, retirarAndamento, anotar,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else raiz.Modelo = api;
