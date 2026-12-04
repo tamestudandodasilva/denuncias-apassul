@@ -1110,3 +1110,34 @@ details.acao-sugestoes { display: block; }
 .etapa-anexos-botoes .entrada { flex: 1; min-height: 32px; padding: 5px 10px; }
 .dialogo.arrastando { box-shadow: 0 0 0 3px var(--marca), 0 20px 60px rgba(0, 0, 0, .3); }
 .anexo-etapa { font-style: normal; color: var(--marca-escura); font-weight: 600; }
+
+/* ---------- v1.4.15: ficha da ação em duas colunas, usando a largura toda ---------- */
+.ficha-acao { max-width: 1480px; }
+.acao-colunas { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+.acao-principal, .acao-lado { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+.acao-lado .cartao .corpo { padding: 14px 16px; }
+.acao-lado .grade { gap: 12px; }
+@media (max-width: 1150px) {
+  .acao-colunas { grid-template-columns: minmax(0, 1fr); }
+  .acao-lado { order: -1; }
+}
+
+/* ---------- v1.4.15: opções e municípios na ficha salva ---------- */
+/* só as opções marcadas; "alterar" mostra todas */
+.salva .alternavel.recolhida label:not(:has(input:checked)) { display: none; }
+.salva .alternavel.recolhida label { pointer-events: none; }
+.salva .alternavel.recolhida:not(:has(input:checked))::before { content: '—'; color: #a3b0aa; padding: 4px 2px; }
+.alterar-op {
+  border: 0; background: none; color: var(--marca); font-size: 12.5px; font-weight: 600; cursor: pointer;
+  padding: 4px 6px; border-radius: 6px; align-self: center;
+}
+.alterar-op:hover { background: var(--marca-clara); }
+.alternavel:not(.recolhida) .alterar-op { order: 99; }
+/* municípios: etiquetas soltas, sem caixa; o campo aparece ao clicar em "+ adicionar" */
+.salva .mun-caixa { background: transparent !important; border-color: transparent !important; box-shadow: none !important; padding: 2px 0; min-height: 0; }
+.salva .mun-caixa:focus-within { border-color: var(--marca) !important; background: #fff !important; padding: 4px 6px; box-shadow: 0 0 0 4px var(--marca-anel) !important; }
+.salva .mun-caixa:not(:focus-within) input { position: absolute; width: 1px !important; min-width: 0 !important; opacity: 0; pointer-events: none; }
+.salva .mun-caixa .chip-mun { background: var(--marca-clara); border-color: transparent; font-weight: 600; }
+.salva .mun-caixa:not(:focus-within):not(:has(.chip-mun))::before { content: '—'; color: #a3b0aa; padding: 2px; }
+.mun-mais { display: none; }
+.salva .mun-caixa:not(:focus-within) .mun-mais { display: inline-block; }

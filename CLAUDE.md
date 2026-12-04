@@ -24,7 +24,8 @@ denúncias de sementes piratas da APASSUL. Tudo em português.
    `app/tela.js`). Exemplos de preenchimento vão como placeholder dentro do campo.
 
 ## Pontos de volta (códigos que eu combino com você)
-- **ante10**: etiqueta git `ante10`. Visual das fichas como era antes da
+- **ante10**: commit `8144daea11e79385ad39719508a2f79706b94898` (etiqueta local `ante10`;
+  o servidor recusou enviar a etiqueta). Visual das fichas como era antes da
   revisão em duas colunas da 1.4.15 (já com os órgãos/parceiros da ação na
   ficha da denúncia). Se eu disser "volte para ante10", restaurar o visual
   desse ponto (app/acoes.js, app/tela.js, app/estilo.css), sem perder o que
@@ -173,6 +174,13 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   nem observação (a pessoa só quis a situação). Ações já cadastradas:
   migração `blocosDasAcoes` ao entrar, com backup "antes-orgaos-das-acoes".
   A "Linha do tempo das ações" da denúncia fica como está (a pessoa gostou).
+  **Revisão visual**: ficha da ação em duas colunas, largura até 1480px
+  (`.acao-colunas`): à esquerda denúncias, linha do tempo, resultado,
+  anexos, observações, histórico; à direita (380px) Identificação e
+  Participantes. Abaixo de 1150px vira uma coluna (dados em cima). Na ficha
+  salva (ação e denúncia): opções (culturas/órgãos/parceiros) mostram só as
+  marcadas + botão "alterar" (`.alternavel.recolhida`); municípios como
+  etiquetas sem caixa + "+ adicionar". Ponto de volta: ante10.
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no

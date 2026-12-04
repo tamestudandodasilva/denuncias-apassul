@@ -1083,6 +1083,23 @@ function fichaSobria(raiz) {
   raiz.classList.add('salva');
   const marcar = (el) => { if (el.matches('.campo input, .campo select, .campo textarea') && !el.closest('.mun-caixa') && !el.classList.contains('situacao-sel')) el.classList.toggle('vazio', !String(el.value || '').trim()); };
   const tudo = () => $$('.campo input, .campo select, .campo textarea', raiz).forEach(marcar);
+  // opções (culturas, órgãos, parceiros): só as marcadas; "alterar" mostra todas
+  $$('.alternavel', raiz).forEach((g) => {
+    if ($('.alterar-op', g)) return;
+    g.classList.add('recolhida');
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'alterar-op'; b.textContent = 'alterar';
+    b.addEventListener('click', () => { const r = g.classList.toggle('recolhida'); b.textContent = r ? 'alterar' : 'pronto'; });
+    g.appendChild(b);
+  });
+  // municípios: etiquetas sem caixa; "+ adicionar" abre o campo de busca
+  $$('.mun-caixa', raiz).forEach((c) => {
+    if ($('.mun-mais', c)) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'alterar-op mun-mais'; b.textContent = '+ adicionar';
+    b.addEventListener('click', () => $('input', c).focus());
+    c.appendChild(b);
+  });
   raiz.addEventListener('input', (e) => marcar(e.target));
   raiz.addEventListener('change', (e) => marcar(e.target));
   new MutationObserver(tudo).observe(raiz, { childList: true, subtree: true });

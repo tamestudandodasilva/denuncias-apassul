@@ -189,26 +189,8 @@ function telaAcao(p, param) {
         <div class="acao-numeros" id="ac-resumo"></div>
       </section>
 
-      <section class="cartao"><h3>Identificação</h3><div class="corpo grade g4">
-        ${campoA('Nome da ação', 'titulo', { classe: 'ocupa2', attrs: 'placeholder="Ex.: Operação Semente Segura IV" maxlength="160"' })}
-        ${campoA('Início', 'data', { tipo: 'date' })}
-        ${campoA('Término', 'dataFim', { tipo: 'date' })}
-        ${campoA('Prazo', 'prazo', { tipo: 'date' })}
-        <div class="campo ocupa2"><span>Municípios</span>
-          <div class="mun-caixa" id="ac-mun-caixa"><span id="ac-mun-chips"></span><input id="ac-mun-busca" placeholder="Digite e escolha na lista…" autocomplete="off"></div></div>
-        ${campoA('Localidade', 'localidade', { attrs: 'placeholder="Distrito, linha, rodovia…"' })}
-        <div class="campo ocupa3"><span>Culturas</span><div class="alternavel" id="ac-culturas">
-          ${M.CULTURAS_ACAO.map((c) => `<label><input type="checkbox" data-cultura value="${esc(c)}" ${a.culturas.includes(c) ? 'checked' : ''}>${esc(c)}</label>`).join('')}
-        </div></div>
-        ${campoA('Outras culturas', 'culturasOutras', { attrs: 'maxlength="120" placeholder="Ex.: Milho"' })}
-      </div></section>
-
-      <section class="cartao"><h3>Participantes</h3><div class="corpo grade g2">
-        <div class="campo"><span>Órgãos</span><div class="alternavel" id="ac-orgaos">${chipsMarcar('orgaos', orgaosOp, a.orgaos)}</div></div>
-        <div class="campo"><span>Parceiros</span><div class="alternavel" id="ac-parceiros">${chipsMarcar('parceiros', parceirosOp, a.parceiros)}</div></div>
-        <div class="dica ocupa-tudo" id="ac-dica-quem"></div>
-      </div></section>
-
+      <div class="acao-colunas">
+      <div class="acao-principal">
       <section class="cartao"><h3>Denúncias <small id="ac-n-den"></small></h3><div class="corpo">
         <div class="busca" style="max-width:520px">${ICONE.busca}<input id="ac-den-busca" class="entrada" placeholder="Adicionar denúncia: protocolo, nome ou município…" autocomplete="off"></div>
         <div id="ac-den-lista" class="acao-denuncias"></div>
@@ -240,6 +222,30 @@ function telaAcao(p, param) {
         <button class="btn" id="ac-cancelar">Cancelar</button>
         <span class="estado ${fichaAcao.sujo ? 'sujo' : ''}" id="ac-estado">${nova ? 'Ainda não salva' : 'Sem alterações'}</span>
         ${nova || !ehAdmin() ? '' : '<button class="btn perigo" id="ac-excluir" style="margin-left:auto">Excluir</button>'}
+      </div>
+      </div>
+      <aside class="acao-lado">
+      <section class="cartao"><h3>Identificação</h3><div class="corpo grade g2">
+        ${campoA('Nome da ação', 'titulo', { classe: 'ocupa-tudo', attrs: 'placeholder="Ex.: Operação Semente Segura IV" maxlength="160"' })}
+        ${campoA('Início', 'data', { tipo: 'date' })}
+        ${campoA('Término', 'dataFim', { tipo: 'date' })}
+        ${campoA('Prazo', 'prazo', { tipo: 'date' })}
+        ${campoA('Localidade', 'localidade', { attrs: 'placeholder="Distrito, linha, rodovia…"' })}
+        <div class="campo ocupa-tudo"><span>Municípios</span>
+          <div class="mun-caixa" id="ac-mun-caixa"><span id="ac-mun-chips"></span><input id="ac-mun-busca" placeholder="Digite e escolha na lista…" autocomplete="off"></div></div>
+        <div class="campo ocupa-tudo"><span>Culturas</span><div class="alternavel" id="ac-culturas">
+          ${M.CULTURAS_ACAO.map((c) => `<label><input type="checkbox" data-cultura value="${esc(c)}" ${a.culturas.includes(c) ? 'checked' : ''}>${esc(c)}</label>`).join('')}
+        </div></div>
+        ${campoA('Outras culturas', 'culturasOutras', { classe: 'ocupa-tudo', attrs: 'maxlength="120" placeholder="Ex.: Milho"' })}
+      </div></section>
+
+      <section class="cartao"><h3>Participantes</h3><div class="corpo grade">
+        <div class="campo"><span>Órgãos</span><div class="alternavel" id="ac-orgaos">${chipsMarcar('orgaos', orgaosOp, a.orgaos)}</div></div>
+        <div class="campo"><span>Parceiros</span><div class="alternavel" id="ac-parceiros">${chipsMarcar('parceiros', parceirosOp, a.parceiros)}</div></div>
+        <div class="dica ocupa-tudo" id="ac-dica-quem"></div>
+      </div></section>
+
+      </aside>
       </div>
     </div>
   </div>`;
