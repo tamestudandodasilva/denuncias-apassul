@@ -781,6 +781,49 @@ h3 small a { color: var(--marca); font-weight: 600; }
 @keyframes ac-entra { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
 .ac-item { transition: background-color .1s; }
 
+/* ---------- v1.4: ações de combate ---------- */
+.segmentado { display: inline-flex; background: #eef2f0; border: 1px solid var(--borda); border-radius: 99px; padding: 3px; gap: 2px; }
+.segmentado button { border: 0; background: none; border-radius: 99px; padding: 7px 14px; font-weight: 600; font-size: 13px; color: var(--texto-2); cursor: pointer; transition: background-color var(--rapido), color var(--rapido), box-shadow var(--rapido); white-space: nowrap; }
+.segmentado button:hover { color: var(--marca-escura); }
+.segmentado button.ativo { background: #fff; color: var(--marca-escura); box-shadow: var(--sombra-2); }
+.ficha-topo .segmentado { margin-top: 2px; }
+
+.acao-denuncias { display: grid; gap: 6px; margin-top: 12px; }
+.acao-den { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 10px; background: #fff; min-width: 0; transition: border-color var(--rapido), box-shadow var(--rapido); }
+.acao-den:hover { border-color: #b9cbc2; box-shadow: var(--sombra-2); }
+.acao-den .prot { font-weight: 700; color: var(--marca-escura); font-variant-numeric: tabular-nums; min-width: 52px; }
+.acao-den .nome { flex: 1; min-width: 0; font-size: 13.5px; }
+.acao-den .btn.pequeno { flex: 0 0 auto; }
+.acao-sugestoes { margin-top: 14px; padding: 10px; border: 1px dashed #c4d4cc; border-radius: 12px; background: #f7faf8; display: grid; gap: 6px; }
+.acao-sugestoes .titulo-sug { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--texto-2); }
+.acao-sugestoes .titulo-sug small { color: var(--texto-3); font-weight: 600; margin-left: 4px; }
+.acao-den.sugerida { background: transparent; border-style: dashed; }
+
+.anexos { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+.anexo { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 10px; background: #fff; min-width: 0; }
+.anexo-icone { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; background: #eef2f6; color: #3b5470; flex: 0 0 auto; }
+.anexo-icone.foto { background: var(--marca-clara); color: var(--marca-escura); }
+.anexo-icone svg { width: 20px; height: 20px; }
+.anexo-info { flex: 1; min-width: 0; display: grid; gap: 1px; font-size: 13px; }
+.anexo-info b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anexo-info .fraco { font-size: 12px; }
+
+.resumo-acao { display: grid; gap: 10px; font-size: 13.5px; }
+.resumo-acao > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.resumo-acao > div > b { text-align: right; }
+.resumo-acao .resumo-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
+
+.mini-inds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.mini-ind { background: #f6f9f7; border: 1px solid var(--borda); border-radius: 12px; padding: 10px; min-width: 0; }
+.mini-ind .valor { font-size: 22px; font-weight: 800; color: var(--marca-escura); line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-ind .rotulo { font-size: 12px; color: var(--texto-2); margin-top: 2px; }
+.painel-acoes { cursor: pointer; }
+.painel-acoes:hover .mini-ind { border-color: #c4d4cc; }
+
+.entrada-com-botao input { min-width: 0; }
+.campo .entrada-com-botao .unidade-sel { flex: 0 0 76px; width: 76px; min-width: 0; padding-left: 8px; padding-right: 4px; }
+.tabela-acoes td { vertical-align: top; }
+
 /* ---------- v1.3.2: listas de escolha (<select>) no mesmo visual das sugestões ---------- */
 .lista-sel { display: flex; flex-direction: column; padding: 0; overflow: hidden; z-index: 185; }
 .lista-sel[hidden] { display: none; }

@@ -28,6 +28,13 @@ contextBridge.exposeInMainWorld('api', {
   aplicarLote: chamar('aplicarLote'),
   lerPadronizacao: chamar('lerPadronizacao'),
   ignorarPadronizacao: chamar('ignorarPadronizacao'),
+  // ações de combate
+  listarAcoes: chamar('listarAcoes'),
+  salvarAcao: chamar('salvarAcao'),
+  excluirAcao: chamar('excluirAcao'),
+  anexarArquivos: chamar('anexarArquivos'),
+  abrirAnexo: chamar('abrirAnexo'),
+  removerAnexo: chamar('removerAnexo'),
   // planilhas e cópias
   escolherPlanilha: chamar('escolherPlanilha'),
   importarPlanilha: chamar('importarPlanilha'),

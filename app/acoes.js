@@ -1,0 +1,507 @@
+/* global Modelo, M, $, $$, esc, norm, dataBR, hojeISO, chamar, ir, avisar, confirmar, cabecalho, chip, nomeDe, municipiosDe,
+   denuncias, acoes, fichaAcao, ativosDe, ehAdmin, autocompletar, fonteMunicipios, municipioDoItem, Padronizar, pegar, pôr,
+   ICONE, Vida, telaAnteriorAFicha */
+'use strict';
+
+// =====================================================================
+//  AÇÕES DE COMBATE À PIRATARIA
+//  Uma ação (investigação privada ou operação com órgãos públicos) junta várias denúncias.
+// =====================================================================
+
+const filtrosAcoes = { busca: '', tipo: '', situacao: '', ano: '', quem: '' };
+
+const tipoAcao = (id) => M.TIPOS_ACAO.find((t) => t.id === id) || M.TIPOS_ACAO[1];
+const situacaoAcao = (id) => M.SITUACAO_ACAO.find((s) => s.id === id) || M.SITUACAO_ACAO[0];
+const chipTipo = (id) => { const t = tipoAcao(id); return `<span class="chip" style="background:${t.cor};color:${t.texto}">${esc(t.nome)}</span>`; };
+const chipSituacaoAcao = (id) => { const s = situacaoAcao(id); return `<span class="chip" style="background:${s.cor};color:${s.texto}"><span class="bolinha"></span>${esc(s.id)}</span>`; };
+const quemDe = (a) => [...(a.orgaos || []), ...(a.parceiros || [])];
+const denunciasDaAcao = (a) => (a.denuncias || []).map((id) => denuncias.find((d) => d.id === id)).filter(Boolean);
+const acoesDaDenuncia = (id) => acoes.filter((a) => (a.denuncias || []).includes(id));
+const munsAcao = (a) => (a.municipios || []).map((m) => Padronizar.rotuloMunicipio(m));
+
+function formatarKg(kg) {
+  if (!kg) return '0 kg';
+  if (kg >= 1000) return (kg / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' t';
+  return Math.round(kg).toLocaleString('pt-BR') + ' kg';
+}
+function resultadoCurto(a) {
+  const r = a.resultado || {};
+  const partes = [];
+  if (r.volume) partes.push(`${r.volume} ${r.unidade || 'kg'}`);
+  if (r.autuacoes) partes.push(`${r.autuacoes} autuaç${r.autuacoes === '1' ? 'ão' : 'ões'}`);
+  return partes.join(' · ');
+}
+function tamanhoArquivo(b) {
+  if (b < 1024) return b + ' B';
+  if (b < 1024 * 1024) return Math.round(b / 1024) + ' KB';
+  return (b / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' MB';
+}
+const EH_FOTO = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'bmp'];
+const ICONE_ARQ = {
+  foto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8z"/><path d="M14 2.5V8h5.5M8.5 13h7M8.5 17h5"/></svg>',
+  clipe: '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 11.5-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>',
+};
+
+// ---------------------------------------------------------------------
+//  Lista de ações
+// ---------------------------------------------------------------------
+function textoBuscaAcao(a) {
+  return norm([a.codigo, a.titulo, tipoAcao(a.tipo).nome, a.situacao, quemDe(a).join(' '), munsAcao(a).join(' '), a.localidade,
+    a.resultado?.apreensao, a.resultado?.descricao, a.observacoes, denunciasDaAcao(a).map((d) => d.protocolo + ' ' + nomeDe(d)).join(' ')].join(' '));
+}
+
+function filtrarAcoes() {
+  const termos = norm(filtrosAcoes.busca).split(/\s+/).filter(Boolean);
+  return acoes.filter((a) => {
+    if (filtrosAcoes.tipo && a.tipo !== filtrosAcoes.tipo) return false;
+    if (filtrosAcoes.situacao && a.situacao !== filtrosAcoes.situacao) return false;
+    if (filtrosAcoes.ano && String(a.ano) !== filtrosAcoes.ano) return false;
+    if (filtrosAcoes.quem && !quemDe(a).includes(filtrosAcoes.quem)) return false;
+    if (termos.length) { const t = textoBuscaAcao(a); if (!termos.every((x) => t.includes(x))) return false; }
+    return true;
+  }).sort((a, b) => (b.data || b.criadoEm || '').localeCompare(a.data || a.criadoEm || '') || (b.numero || 0) - (a.numero || 0));
+}
+
+function telaAcoes(p) {
+  const anos = [...new Set(acoes.map((a) => a.ano).filter(Boolean))].sort((a, b) => b - a);
+  const quem = [...new Set(acoes.flatMap(quemDe))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const opt = (v, r, sel) => `<option value="${esc(v)}" ${String(sel) === String(v) ? 'selected' : ''}>${esc(r)}</option>`;
+  const atendidas = new Set(acoes.flatMap((a) => a.denuncias || [])).size;
+  const kg = acoes.reduce((s, a) => s + M.volumeEmKg(a.resultado), 0);
+
+  p.innerHTML = cabecalho('Ações de combate', `${acoes.length} ${acoes.length === 1 ? 'ação registrada' : 'ações registradas'} · ${atendidas} denúncia(s) atendida(s) · ${formatarKg(kg)} apreendidos`,
+    `<button class="btn primario" id="a-nova">${ICONE.mais}Nova ação</button>`) + `
+  <div class="conteudo">
+    <div class="filtros">
+      <div class="busca">${ICONE.busca}<input id="a-busca" class="entrada" placeholder="Buscar por nome, órgão, município, protocolo de denúncia, resultado…" value="${esc(filtrosAcoes.busca)}"></div>
+      <select class="entrada" id="a-tipo"><option value="">Todos os tipos</option>${M.TIPOS_ACAO.map((t) => opt(t.id, t.nome, filtrosAcoes.tipo)).join('')}</select>
+      <select class="entrada" id="a-situacao"><option value="">Todas as situações</option>${M.SITUACAO_ACAO.map((s) => `<option value="${esc(s.id)}" data-cor="${s.cor}" ${filtrosAcoes.situacao === s.id ? 'selected' : ''}>${esc(s.id)}</option>`).join('')}</select>
+      <select class="entrada" id="a-ano"><option value="">Todos os anos</option>${anos.map((a) => opt(a, a, filtrosAcoes.ano)).join('')}</select>
+      <select class="entrada" id="a-quem"><option value="">Qualquer órgão ou parceiro</option>${quem.map((q) => opt(q, q, filtrosAcoes.quem)).join('')}</select>
+      <button class="btn" id="a-limpar">Limpar</button>
+    </div>
+    <div class="cartao">
+      <div class="tabela-caixa"><table class="tabela tabela-acoes"><thead><tr>
+        <th>Ação</th><th>Nome</th><th>Tipo</th><th>Quem participa</th><th>Município</th><th>Denúncias</th><th>Resultado</th><th>Situação</th>
+      </tr></thead><tbody id="a-corpo"></tbody></table></div>
+      <div class="rodape-tabela" id="a-rodape"></div>
+    </div>
+  </div>`;
+
+  const desenhar = () => {
+    const lista = filtrarAcoes();
+    $('#a-corpo').innerHTML = lista.map((a) => {
+      const ds = denunciasDaAcao(a);
+      const muns = munsAcao(a);
+      return `<tr data-id="${esc(a.id)}">
+        <td><div class="prot">${esc(a.codigo)}</div><div class="fraco">${dataBR(a.data) || '<span>sem data</span>'}${a.dataFim && a.dataFim !== a.data ? ' a ' + dataBR(a.dataFim) : ''}</div></td>
+        <td class="quebra"><b>${esc(a.titulo)}</b>${a.localidade ? `<div class="fraco quebra">${esc(a.localidade)}</div>` : ''}</td>
+        <td>${chipTipo(a.tipo)}</td>
+        <td class="quebra">${quemDe(a).map((q) => `<span class="marcador">${esc(q)}</span>`).join(' ') || '<span class="fraco">—</span>'}</td>
+        <td class="quebra">${esc(muns.slice(0, 3).join(', '))}${muns.length > 3 ? ` <span class="fraco">+${muns.length - 3}</span>` : ''}</td>
+        <td><b>${ds.length}</b>${ds.length ? `<div class="fraco">${esc(ds.slice(0, 3).map((d) => d.protocolo).join(', '))}${ds.length > 3 ? '…' : ''}</div>` : ''}</td>
+        <td class="quebra">${esc(resultadoCurto(a)) || '<span class="fraco">—</span>'}${(a.anexos || []).length ? `<div class="fraco">${ICONE_ARQ.clipe.replace('class="icone"', 'class="icone" style="width:12px;height:12px;vertical-align:-1px"')} ${(a.anexos || []).length} anexo(s)</div>` : ''}</td>
+        <td>${chipSituacaoAcao(a.situacao)}</td>
+      </tr>`;
+    }).join('') || `<tr><td colspan="8"><div class="vazio">${acoes.length ? 'Nenhuma ação encontrada com esses filtros.' : 'Nenhuma ação registrada ainda. Clique em “Nova ação” para registrar a primeira investigação ou operação.'}</div></td></tr>`;
+    $('#a-rodape').textContent = `${lista.length} de ${acoes.length} ações · clique numa linha para abrir`;
+  };
+  let espera;
+  $('#a-busca').addEventListener('input', (e) => { filtrosAcoes.busca = e.target.value; clearTimeout(espera); espera = setTimeout(desenhar, 120); });
+  [['#a-tipo', 'tipo'], ['#a-situacao', 'situacao'], ['#a-ano', 'ano'], ['#a-quem', 'quem']]
+    .forEach(([sel, k]) => $(sel).addEventListener('change', (e) => { filtrosAcoes[k] = e.target.value; desenhar(); }));
+  $('#a-limpar').onclick = () => { Object.keys(filtrosAcoes).forEach((k) => { filtrosAcoes[k] = ''; }); telaAcoes(p); };
+  $('#a-nova').onclick = () => ir('acao', null);
+  $('#a-corpo').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) ir('acao', tr.dataset.id); });
+  desenhar();
+}
+
+// ---------------------------------------------------------------------
+//  Ficha da ação (nova / editar)
+// ---------------------------------------------------------------------
+// param: id de uma ação existente, null (nova) ou { denuncias: [ids] } (nova já com denúncias)
+function telaAcao(p, param) {
+  const existente = typeof param === 'string' ? acoes.find((a) => a.id === param) : null;
+  const nova = !existente;
+  const a = nova ? M.novaAcao() : JSON.parse(JSON.stringify(existente));
+  if (nova) {
+    a.data = hojeISO();
+    a.codigo = M.proximoCodigoAcao(acoes, a.ano);
+    if (param && Array.isArray(param.denuncias)) {
+      a.denuncias = param.denuncias.slice();
+      // já traz os municípios das denúncias escolhidas
+      for (const d of denunciasDaAcao(a)) for (const m of d.denunciado.municipios || []) if (!a.municipios.some((x) => x.ibge === m.ibge)) a.municipios.push({ ibge: m.ibge, nome: m.nome, uf: m.uf });
+    }
+  }
+  if (!a.resultado) a.resultado = M.novaAcao().resultado;
+  fichaAcao = { a, original: existente, sujo: nova && !!(param && param.denuncias), nova };
+  const st = situacaoAcao(a.situacao);
+  const orgaosOp = [...new Set([...ativosDe('orgaos'), ...a.orgaos])];
+  const parceirosOp = [...new Set([...ativosDe('parceiros'), ...a.parceiros])];
+  const campoA = (rotulo, caminho, { tipo = 'text', classe = '', dica, linhas, attrs = '' } = {}) => {
+    const v = pegar(a, caminho) ?? '';
+    const ctl = tipo === 'textarea' ? `<textarea data-a="${caminho}" rows="${linhas || 3}" ${attrs}>${esc(v)}</textarea>` : `<input data-a="${caminho}" type="${tipo}" value="${esc(v)}" ${attrs}>`;
+    return `<label class="campo ${classe}"><span>${rotulo}</span>${ctl}${dica ? `<span class="dica">${dica}</span>` : ''}</label>`;
+  };
+
+  p.innerHTML = cabecalho(nova ? 'Nova ação' : `Ação ${esc(a.codigo)}`,
+    nova ? 'Registre uma investigação privada ou uma operação com os órgãos fiscalizadores. O código é gerado ao salvar.' : `${esc(a.titulo)} · registrada em ${new Date(a.criadoEm).toLocaleDateString('pt-BR')} · última alteração ${new Date(a.atualizadoEm).toLocaleString('pt-BR')}`,
+    `<button class="btn" id="ac-voltar">${ICONE.voltar}Voltar</button>`) + `
+  <div class="conteudo">
+  <div class="ficha">
+    <div class="ficha-col" id="form-acao">
+      <section class="cartao ficha-topo">
+        <div><div class="campo"><span>Ação</span></div><div class="prot-grande">${esc(a.codigo)}</div></div>
+        <label class="campo"><span>Situação</span>
+          <select data-a="situacao" class="situacao-sel" id="ac-situacao" style="background:${st.cor};color:${st.texto}">${M.SITUACAO_ACAO.map((s) => `<option value="${esc(s.id)}" data-cor="${s.cor}" ${s.id === a.situacao ? 'selected' : ''}>${esc(s.id)}</option>`).join('')}</select>
+        </label>
+        <div class="campo"><span>Tipo de ação</span><div class="segmentado" id="ac-tipo">${M.TIPOS_ACAO.map((t) => `<button type="button" data-tipo="${t.id}" class="${a.tipo === t.id ? 'ativo' : ''}">${esc(t.nome)}</button>`).join('')}</div></div>
+      </section>
+
+      <section class="cartao"><h3>1 · Identificação</h3><div class="corpo grade g4">
+        ${campoA('Nome da ação', 'titulo', { classe: 'ocupa2', attrs: 'placeholder="Ex.: Operação Semente Segura IV" maxlength="160"', dica: 'Nome da operação ou da investigação' })}
+        ${campoA('Data de início', 'data', { tipo: 'date' })}
+        ${campoA('Data de término', 'dataFim', { tipo: 'date', dica: 'Deixe vazio se foi num dia só' })}
+        <div class="campo ocupa2"><span>Município(s) — lista oficial do IBGE</span>
+          <div class="mun-caixa" id="ac-mun-caixa"><span id="ac-mun-chips"></span><input id="ac-mun-busca" placeholder="Digite o nome e escolha na lista…" autocomplete="off"></div>
+          <span class="dica">Pode adicionar mais de um.</span></div>
+        ${campoA('Localidade / região', 'localidade', { classe: 'ocupa2', dica: 'Distrito, linha, comunidade, rodovia…' })}
+      </div></section>
+
+      <section class="cartao"><h3>2 · Quem participa</h3><div class="corpo">
+        <div class="campo"><span>Órgãos fiscalizadores</span><div class="alternavel" id="ac-orgaos">
+          ${orgaosOp.map((n) => `<label><input type="checkbox" data-lista="orgaos" value="${esc(n)}" ${a.orgaos.includes(n) ? 'checked' : ''}>${esc(n)}</label>`).join('') || '<span class="fraco">Nenhum órgão cadastrado.</span>'}
+        </div></div>
+        <div class="campo" style="margin-top:12px"><span>Parceiros</span><div class="alternavel" id="ac-parceiros">
+          ${parceirosOp.map((n) => `<label><input type="checkbox" data-lista="parceiros" value="${esc(n)}" ${a.parceiros.includes(n) ? 'checked' : ''}>${esc(n)}</label>`).join('') || '<span class="fraco">Nenhum parceiro cadastrado.</span>'}
+        </div></div>
+        <div class="dica" id="ac-dica-quem" style="margin-top:8px"></div>
+      </div></section>
+
+      <section class="cartao"><h3>3 · Denúncias atendidas <small id="ac-n-den"></small></h3><div class="corpo">
+        <div class="busca" style="max-width:520px">${ICONE.busca}<input id="ac-den-busca" class="entrada" placeholder="Procure a denúncia pelo protocolo, nome, empresa ou município…" autocomplete="off"></div>
+        <div id="ac-den-lista" class="acao-denuncias"></div>
+        <div id="ac-den-sugestoes"></div>
+      </div></section>
+
+      <section class="cartao"><h3>4 · Resultado</h3><div class="corpo grade g4">
+        <label class="campo"><span>Volume apreendido</span><div class="entrada-com-botao"><input data-a="resultado.volume" value="${esc(a.resultado.volume)}" inputmode="decimal" placeholder="0">
+          <select data-a="resultado.unidade" class="unidade-sel">${M.UNIDADES_VOLUME.map((u) => `<option ${u === a.resultado.unidade ? 'selected' : ''}>${u}</option>`).join('')}</select></div><span class="dica">1 saca = 40 kg nos totais</span></label>
+        ${campoA('Autuações', 'resultado.autuacoes', { tipo: 'number', attrs: 'min="0" step="1"', dica: 'Autos de infração lavrados' })}
+        ${campoA('O que foi apreendido', 'resultado.apreensao', { classe: 'ocupa2', attrs: 'placeholder="Ex.: sementes de soja sem origem, big bags, máquina de beneficiar"' })}
+        ${campoA('Descrição do resultado', 'resultado.descricao', { tipo: 'textarea', classe: 'ocupa-tudo', linhas: 3 })}
+      </div></section>
+
+      <section class="cartao"><h3>5 · Anexos e fotos <small id="ac-n-anexos"></small></h3><div class="corpo" id="ac-anexos"></div></section>
+
+      <section class="cartao"><h3>6 · Observações</h3><div class="corpo">
+        ${campoA('', 'observacoes', { tipo: 'textarea', linhas: 4 })}
+      </div></section>
+
+      <div class="barra-salvar">
+        <button class="btn primario" id="ac-salvar">${ICONE.salvar}Salvar (Ctrl+S)</button>
+        <button class="btn" id="ac-cancelar">Cancelar</button>
+        <span class="estado ${fichaAcao.sujo ? 'sujo' : ''}" id="ac-estado">${nova ? 'Nova ação — ainda não salva' : 'Sem alterações'}</span>
+        ${nova || !ehAdmin() ? '' : '<button class="btn perigo" id="ac-excluir" style="margin-left:auto">Excluir</button>'}
+      </div>
+    </div>
+
+    <aside class="lateral-ficha">
+      <section class="cartao"><h3>Resumo</h3><div class="corpo" id="ac-resumo"></div></section>
+      ${nova ? '' : `<section class="cartao"><h3>Histórico</h3><div class="corpo"><ul class="historico">${(a.historico || []).slice().reverse().map((h) => `<li><time>${new Date(h.quando).toLocaleString('pt-BR')} · ${esc(h.usuario || '')}</time>${esc(h.texto)}</li>`).join('')}</ul></div></section>`}
+    </aside>
+  </div>
+  </div>`;
+
+  const marcarSujo = () => {
+    fichaAcao.sujo = true;
+    const e = $('#ac-estado');
+    e.textContent = 'Alterações não salvas';
+    e.classList.add('sujo');
+  };
+
+  // ---- campos simples ----
+  $('#form-acao').addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.dataset.a) {
+      pôr(a, el.dataset.a, el.value);
+      if (el.dataset.a === 'situacao') { const s = situacaoAcao(el.value); el.style.background = s.cor; el.style.color = s.texto; }
+      marcarSujo(); resumo();
+    } else if (el.dataset.lista) {
+      const l = a[el.dataset.lista];
+      if (el.checked && !l.includes(el.value)) l.push(el.value);
+      if (!el.checked) l.splice(l.indexOf(el.value), 1);
+      marcarSujo(); dicaQuem(); resumo();
+    }
+  });
+  $$('#ac-tipo button').forEach((b) => b.addEventListener('click', () => {
+    if (a.tipo === b.dataset.tipo) return;
+    a.tipo = b.dataset.tipo;
+    $$('#ac-tipo button').forEach((x) => x.classList.toggle('ativo', x === b));
+    marcarSujo(); dicaQuem(); resumo();
+  }));
+  const dicaQuem = () => {
+    const el = $('#ac-dica-quem');
+    el.classList.remove('aviso-campo');
+    if (a.tipo === 'orgao' && !a.orgaos.length) { el.textContent = 'Marque o órgão (ou os órgãos) que participou desta operação.'; el.classList.add('aviso-campo'); }
+    else if (a.tipo === 'privada' && a.orgaos.length) el.textContent = 'Investigação privada com órgão marcado: se ela virou operação com o órgão, mude o tipo para “Órgão público”.';
+    else el.textContent = '';
+  };
+
+  // ---- municípios ----
+  const desenharMunicipios = () => {
+    $('#ac-mun-chips').innerHTML = a.municipios.map((m, i) => `<span class="chip-mun">${esc(Padronizar.rotuloMunicipio(m))}<button type="button" data-tirar="${i}" title="Remover">×</button></span>`).join('');
+    $$('#ac-mun-chips [data-tirar]').forEach((b) => b.addEventListener('click', () => { a.municipios.splice(+b.dataset.tirar, 1); marcarSujo(); desenharMunicipios(); sugestoes(); }));
+  };
+  autocompletar($('#ac-mun-busca'), {
+    fonte: fonteMunicipios, destacarPrimeiro: true, vazio: 'Nenhum município com esse nome',
+    aoEscolher: (item) => {
+      const m = municipioDoItem(item);
+      if (!a.municipios.some((x) => x.ibge === m.ibge)) a.municipios.push(m);
+      $('#ac-mun-busca').value = '';
+      marcarSujo(); desenharMunicipios(); sugestoes();
+    },
+  });
+  $('#ac-mun-busca').addEventListener('keydown', (e) => {
+    if (e.key === 'Backspace' && !e.target.value && a.municipios.length) { a.municipios.pop(); marcarSujo(); desenharMunicipios(); sugestoes(); }
+  });
+  $('#ac-mun-caixa').addEventListener('click', (e) => { if (e.target.id === 'ac-mun-caixa') $('#ac-mun-busca').focus(); });
+
+  // ---- denúncias atendidas ----
+  const buscaDen = denuncias.map((d) => ({ d, n: norm([d.protocolo, nomeDe(d), d.denunciado.empresa, d.denunciado.municipio, d.denunciado.cnpj, d.denunciado.cpf].join(' ')) }));
+  const adicionarDenuncia = (id) => {
+    if (a.denuncias.includes(id)) return;
+    a.denuncias.push(id);
+    const d = denuncias.find((x) => x.id === id);
+    for (const m of d?.denunciado.municipios || []) if (!a.municipios.some((x) => x.ibge === m.ibge)) a.municipios.push({ ibge: m.ibge, nome: m.nome, uf: m.uf });
+    marcarSujo(); desenharMunicipios(); desenharDenuncias(); resumo();
+  };
+  autocompletar($('#ac-den-busca'), {
+    destacarPrimeiro: true, vazio: 'Nenhuma denúncia encontrada',
+    fonte: (termo) => {
+      if (!termo) return [];
+      const t = termo.split(/\s+/).filter(Boolean);
+      return buscaDen.filter((x) => !a.denuncias.includes(x.d.id) && t.every((p) => x.n.includes(p)))
+        .sort((x, y) => (y.d.numero || 0) - (x.d.numero || 0)).slice(0, 12)
+        .map((x) => ({ valor: x.d.protocolo, rotulo: `${x.d.protocolo} · ${nomeDe(x.d)}`, sub: x.d.status, id: x.d.id }));
+    },
+    aoEscolher: (item) => { $('#ac-den-busca').value = ''; adicionarDenuncia(item.id); },
+  });
+  const desenharDenuncias = () => {
+    const ds = denunciasDaAcao(a);
+    $('#ac-n-den').textContent = ds.length || '';
+    $('#ac-den-lista').innerHTML = ds.length
+      ? ds.map((d) => `<div class="acao-den" data-id="${esc(d.id)}">
+          <span class="prot">${esc(d.protocolo)}</span>${chip(d.status)}
+          <span class="nome quebra">${esc(nomeDe(d))}${d.denunciado.municipio ? `<span class="fraco"> · ${esc(d.denunciado.municipio)}</span>` : ''}</span>
+          <button type="button" class="btn pequeno" data-abrir="${esc(d.id)}">Abrir</button>
+          <button type="button" class="btn pequeno perigo" data-tirar="${esc(d.id)}" title="Tirar da ação">×</button>
+        </div>`).join('')
+      : '<div class="vazio pequeno">Nenhuma denúncia ligada a esta ação ainda. Procure acima pelo protocolo ou pelo nome do denunciado.</div>';
+    $$('#ac-den-lista [data-tirar]').forEach((b) => b.addEventListener('click', () => { a.denuncias = a.denuncias.filter((x) => x !== b.dataset.tirar); marcarSujo(); desenharDenuncias(); resumo(); }));
+    $$('#ac-den-lista [data-abrir]').forEach((b) => b.addEventListener('click', () => ir('ficha', b.dataset.abrir)));
+    sugestoes();
+  };
+  // Denúncias em aberto nos mesmos municípios, que ainda não estão na ação
+  const sugestoes = () => {
+    const chaves = new Set(a.municipios.map((m) => 'ibge:' + m.ibge));
+    const lista = chaves.size ? denuncias.filter((d) => !a.denuncias.includes(d.id) && M.STATUS_ABERTOS.includes(d.status) && municipiosDe(d).some((m) => chaves.has(m.chave)))
+      .sort((x, y) => (y.numero || 0) - (x.numero || 0)) : [];
+    $('#ac-den-sugestoes').innerHTML = lista.length ? `<div class="acao-sugestoes"><div class="titulo-sug">Denúncias em aberto nestes municípios <small>${lista.length}</small></div>
+      ${lista.slice(0, 8).map((d) => `<div class="acao-den sugerida"><span class="prot">${esc(d.protocolo)}</span>${chip(d.status)}<span class="nome quebra">${esc(nomeDe(d))}<span class="fraco"> · ${esc(d.denunciado.municipio)}</span></span><button type="button" class="btn pequeno" data-por="${esc(d.id)}">${ICONE.mais}Incluir</button></div>`).join('')}
+      ${lista.length > 8 ? `<div class="fraco" style="padding:4px 2px">e mais ${lista.length - 8}… use a busca acima.</div>` : ''}</div>` : '';
+    $$('#ac-den-sugestoes [data-por]').forEach((b) => b.addEventListener('click', () => adicionarDenuncia(b.dataset.por)));
+  };
+
+  // ---- anexos ----
+  const desenharAnexos = () => {
+    const caixa = $('#ac-anexos');
+    const lista = a.anexos || [];
+    $('#ac-n-anexos').textContent = lista.length || '';
+    if (nova) {
+      caixa.innerHTML = '<div class="vazio pequeno">Salve a ação primeiro; depois é só anexar fotos, relatórios e documentos aqui.</div>';
+      return;
+    }
+    caixa.innerHTML = `${lista.length ? `<div class="anexos">${lista.map((x) => `<div class="anexo" data-id="${esc(x.id)}">
+        <span class="anexo-icone ${EH_FOTO.includes(x.tipo) ? 'foto' : ''}">${EH_FOTO.includes(x.tipo) ? ICONE_ARQ.foto : ICONE_ARQ.doc}</span>
+        <span class="anexo-info"><b title="${esc(x.nome)}">${esc(x.nome)}</b><span class="fraco">${tamanhoArquivo(x.tamanho)} · ${new Date(x.quando).toLocaleDateString('pt-BR')} · ${esc(x.por || '')}</span></span>
+        <button type="button" class="btn pequeno" data-abrir-anexo="${esc(x.id)}">Abrir</button>
+        <button type="button" class="btn pequeno perigo" data-tirar-anexo="${esc(x.id)}" title="Remover anexo">×</button>
+      </div>`).join('')}</div>` : '<div class="vazio pequeno">Nenhum arquivo anexado.</div>'}
+      <button type="button" class="btn" id="ac-anexar" style="margin-top:10px">${ICONE_ARQ.clipe}Anexar arquivos ou fotos</button>
+      <div class="dica" style="margin-top:6px">Os arquivos ficam guardados cifrados na pasta de dados do programa (até 50 MB cada).</div>`;
+    $('#ac-anexar').onclick = async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true; btn.classList.add('carregando');
+      try {
+        const r = await chamar('anexarArquivos', a.id);
+        a.anexos = r.acao.anexos;
+        a.historico = r.acao.historico;
+        atualizarNaLista(r.acao);
+        if (r.grandes.length) avisar(`Maiores que 50 MB, não anexados: ${r.grandes.join(', ')}`, true);
+        else if ((r.acao.anexos || []).length !== lista.length) { avisar('Arquivos anexados.'); Vida.som('salvo'); }
+        desenharAnexos(); resumo();
+      } catch (err) { avisar(err.message, true); } finally { if (btn.isConnected) { btn.disabled = false; btn.classList.remove('carregando'); } }
+    };
+    $$('[data-abrir-anexo]', caixa).forEach((b) => b.addEventListener('click', () => chamar('abrirAnexo', a.id, b.dataset.abrirAnexo).catch((err) => avisar(err.message, true))));
+    $$('[data-tirar-anexo]', caixa).forEach((b) => b.addEventListener('click', async () => {
+      const x = lista.find((y) => y.id === b.dataset.tirarAnexo);
+      if (!(await confirmar(`Remover “${esc(x.nome)}”?`, 'O anexo sai da ação. Fica registrado no histórico.', 'Remover', true))) return;
+      try {
+        const r = await chamar('removerAnexo', a.id, x.id);
+        a.anexos = r.anexos; a.historico = r.historico;
+        atualizarNaLista(r);
+        avisar('Anexo removido.');
+        desenharAnexos(); resumo();
+      } catch (err) { avisar(err.message, true); }
+    }));
+  };
+  // anexos são gravados na hora: atualiza a cópia da lista sem mexer no que está sendo editado
+  const atualizarNaLista = (salva) => {
+    const i = acoes.findIndex((x) => x.id === salva.id);
+    if (i >= 0) acoes[i] = { ...acoes[i], anexos: salva.anexos, historico: salva.historico, atualizadoEm: salva.atualizadoEm };
+    if (fichaAcao?.original) { fichaAcao.original.anexos = salva.anexos; }
+  };
+
+  // ---- resumo lateral ----
+  const resumo = () => {
+    const ds = denunciasDaAcao(a);
+    const porStatus = M.STATUS.map((s) => [s.id, ds.filter((d) => d.status === s.id).length]).filter((x) => x[1]);
+    const kg = M.volumeEmKg(a.resultado);
+    $('#ac-resumo').innerHTML = `
+      <div class="resumo-acao">
+        <div><span class="fraco">Tipo</span>${chipTipo(a.tipo)}</div>
+        <div><span class="fraco">Situação</span>${chipSituacaoAcao(a.situacao)}</div>
+        <div><span class="fraco">Quem participa</span><b>${esc(quemDe(a).join(', ')) || '—'}</b></div>
+        <div><span class="fraco">Denúncias atendidas</span><b>${ds.length}</b></div>
+        ${porStatus.length ? `<div class="resumo-chips">${porStatus.map(([s, n]) => `${chip(s)} <b>${n}</b>`).join(' ')}</div>` : ''}
+        <div><span class="fraco">Apreendido</span><b>${kg ? formatarKg(kg) : '—'}</b></div>
+        <div><span class="fraco">Anexos</span><b>${(a.anexos || []).length}</b></div>
+      </div>`;
+  };
+
+  // ---- botões ----
+  $('#ac-salvar').onclick = salvarAcao;
+  $('#ac-cancelar').onclick = async () => {
+    if (fichaAcao.sujo && !(await confirmar('Descartar alterações?', 'As alterações feitas nesta ação serão perdidas.', 'Descartar', true))) return;
+    fichaAcao.sujo = false;
+    if (nova) ir('acoes'); else ir('acao', a.id);
+  };
+  $('#ac-voltar').onclick = () => ir('acoes');
+  if ($('#ac-excluir')) $('#ac-excluir').onclick = async () => {
+    if (!(await confirmar(`Excluir a ação ${esc(a.codigo)}?`, 'Ela sai da lista. As denúncias continuam como estão. Uma cópia de segurança é feita antes, e o registro fica guardado na lixeira interna do banco.', 'Excluir', true))) return;
+    try {
+      await chamar('excluirAcao', a.id);
+      fichaAcao.sujo = false;
+      acoes = await chamar('listarAcoes');
+      $('#nav-acoes').textContent = acoes.length;
+      avisar('Ação excluída.');
+      ir('acoes');
+    } catch (err) { avisar(err.message, true); }
+  };
+
+  desenharMunicipios();
+  desenharDenuncias();
+  desenharAnexos();
+  dicaQuem();
+  resumo();
+  if (nova) $('[data-a="titulo"]').focus();
+}
+
+async function salvarAcao() {
+  if (!fichaAcao) return;
+  const a = fichaAcao.a;
+  if (!String(a.titulo || '').trim()) {
+    avisar('Dê um nome para a ação (ex.: Operação Semente Segura IV).', true);
+    $('[data-a="titulo"]')?.focus();
+    return;
+  }
+  if (a.dataFim && a.data && a.dataFim < a.data) return avisar('A data de término está antes da data de início.', true);
+  const btn = $('#ac-salvar');
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  btn.classList.add('carregando');
+  try {
+    const salva = await chamar('salvarAcao', a);
+    const i = acoes.findIndex((x) => x.id === salva.id);
+    if (i >= 0) acoes[i] = salva; else acoes.push(salva);
+    $('#nav-acoes').textContent = acoes.length;
+    const nova = fichaAcao.nova;
+    fichaAcao.sujo = false;
+    if (nova) { avisar(`Ação ${salva.codigo} registrada. Agora você pode anexar fotos e documentos.`); Vida.som('protocolada'); }
+    else { avisar('Alterações salvas.'); Vida.som('salvo'); }
+    ir('acao', salva.id);
+  } catch (err) {
+    avisar(err.message, true);
+  } finally {
+    if (btn.isConnected) { btn.disabled = false; btn.classList.remove('carregando'); }
+  }
+}
+
+// ---------------------------------------------------------------------
+//  Na ficha da denúncia: cartão com as ações em que ela está
+// ---------------------------------------------------------------------
+function cartaoAcoesDaDenuncia(d) {
+  if (!d.id) return '';
+  const lista = acoesDaDenuncia(d.id);
+  return `<section class="cartao"><h3>Ações de combate <small>${lista.length || ''}</small></h3><div class="corpo">
+    ${lista.length ? lista.map((a) => `<div class="ligacao" data-acao="${esc(a.id)}"><div class="l1"><b>${esc(a.codigo)}</b>${chipSituacaoAcao(a.situacao)}</div><div class="l2">${esc(a.titulo)} · ${esc(tipoAcao(a.tipo).nome)}${a.data ? ' · ' + dataBR(a.data) : ''}</div></div>`).join('')
+      : '<div class="vazio" style="padding:6px">Esta denúncia ainda não está em nenhuma ação.</div>'}
+    <button class="btn pequeno" type="button" id="btn-nova-acao-den" style="margin-top:8px">${ICONE.mais}Nova ação com esta denúncia</button>
+  </div></section>`;
+}
+function ligarCartaoAcoes(d) {
+  $$('[data-acao]').forEach((el) => el.addEventListener('click', () => ir('acao', el.dataset.acao)));
+  const b = $('#btn-nova-acao-den');
+  if (b) b.onclick = () => ir('acao', { denuncias: [d.id] });
+}
+
+// ---------------------------------------------------------------------
+//  No Painel: números das ações
+// ---------------------------------------------------------------------
+function secaoAcoesPainel() {
+  const ano = new Date().getFullYear();
+  const doAno = acoes.filter((a) => a.ano === ano);
+  const andamento = acoes.filter((a) => a.situacao === 'EM ANDAMENTO').length;
+  const concluidas = acoes.filter((a) => a.situacao === 'CONCLUÍDA').length;
+  const kg = acoes.reduce((s, a) => s + M.volumeEmKg(a.resultado), 0);
+  const autuacoes = acoes.reduce((s, a) => s + (parseInt(a.resultado?.autuacoes, 10) || 0), 0);
+  const atendidas = new Set(acoes.flatMap((a) => a.denuncias || [])).size;
+  const porQuem = new Map();
+  for (const a of acoes) {
+    if (a.tipo === 'privada') porQuem.set('Investigação privada', (porQuem.get('Investigação privada') || 0) + 1);
+    for (const q of quemDe(a)) porQuem.set(q, (porQuem.get(q) || 0) + 1);
+  }
+  const pares = [...porQuem.entries()].sort((x, y) => y[1] - x[1]).slice(0, 8);
+  const max = Math.max(1, ...pares.map((x) => x[1]));
+  const ultimas = acoes.slice().sort((x, y) => (y.data || y.criadoEm || '').localeCompare(x.data || x.criadoEm || '')).slice(0, 6);
+  const num = (v, rot, nota = '') => `<div class="mini-ind"><div class="valor" data-contar="${v}">${v}</div><div class="rotulo">${rot}</div>${nota ? `<div class="nota">${nota}</div>` : ''}</div>`;
+
+  return `
+    <section class="cartao c4 painel-acoes" data-ir-acoes="1"><h3>Ações de combate <small>${acoes.length} no total</small></h3><div class="corpo">
+      <div class="mini-inds">
+        ${num(doAno.length, `em ${ano}`)}${num(andamento, 'em andamento')}${num(concluidas, 'concluídas')}
+        ${num(atendidas, 'denúncias atendidas')}${num(autuacoes, 'autuações')}
+        <div class="mini-ind"><div class="valor">${formatarKg(kg)}</div><div class="rotulo">apreendidos</div></div>
+      </div>
+    </div></section>
+    <section class="cartao c4"><h3>Ações por tipo e participante</h3><div class="corpo">
+      ${pares.length ? `<div class="barras">${pares.map(([k, v], i) => `<div class="barra-linha" style="--i:${i}" data-acoes-quem="${esc(k)}" data-dica="${esc(k)}: ${v} ação(ões)"><div class="nome">${esc(k)}</div><div class="trilho"><div class="preenchido" style="width:${(v / max) * 100}%"></div></div><div class="num">${v}</div></div>`).join('')}</div>` : '<div class="vazio">Nenhuma ação registrada ainda.</div>'}
+    </div></section>
+    <section class="cartao c4"><h3>Últimas ações</h3><div class="corpo">
+      ${ultimas.length ? `<ul class="lista-simples">${ultimas.map((a) => `<li data-abrir-acao="${esc(a.id)}"><span class="prot">${esc(a.codigo)}</span><span class="desc">${esc(a.titulo)}</span><span class="lado">${chipSituacaoAcao(a.situacao)}</span></li>`).join('')}</ul>`
+        : `<div class="vazio">Nenhuma ação registrada ainda.</div><button class="btn pequeno" data-nova-acao="1" style="margin-top:8px">${ICONE.mais}Registrar a primeira</button>`}
+    </div></section>`;
+}
+function ligarSecaoAcoesPainel(p) {
+  $$('[data-ir-acoes]', p).forEach((el) => el.addEventListener('click', () => ir('acoes')));
+  $$('[data-acoes-quem]', p).forEach((el) => el.addEventListener('click', () => {
+    Object.keys(filtrosAcoes).forEach((k) => { filtrosAcoes[k] = ''; });
+    const k = el.dataset.acoesQuem;
+    if (k === 'Investigação privada') filtrosAcoes.tipo = 'privada'; else filtrosAcoes.quem = k;
+    ir('acoes');
+  }));
+  $$('[data-abrir-acao]', p).forEach((el) => el.addEventListener('click', () => ir('acao', el.dataset.abrirAcao)));
+  $$('[data-nova-acao]', p).forEach((el) => el.addEventListener('click', () => ir('acao', null)));
+}

@@ -207,6 +207,41 @@ class Armazenamento {
     fs.renameSync(tmp, this.arquivo);
   }
 
+  // ---------- anexos (cada um num arquivo próprio, cifrado com a mesma chave dos dados) ----------
+
+  get pastaAnexos() { return path.join(this.pasta, 'anexos'); }
+
+  arquivoAnexo(id) {
+    if (!/^[a-z0-9-]{6,40}$/.test(String(id))) throw new Error('Anexo inválido.');
+    return path.join(this.pastaAnexos, id + '.anexo');
+  }
+
+  // Formato: 12 bytes do iv + 16 da etiqueta + dados cifrados
+  gravarAnexo(id, buf) {
+    if (!this.chave) throw new Error('Banco não está aberto.');
+    fs.mkdirSync(this.pastaAnexos, { recursive: true });
+    const iv = crypto.randomBytes(12);
+    const c = crypto.createCipheriv('aes-256-gcm', this.chave, iv);
+    const dados = Buffer.concat([c.update(buf), c.final()]);
+    const tmp = this.arquivoAnexo(id) + '.tmp';
+    fs.writeFileSync(tmp, Buffer.concat([iv, c.getAuthTag(), dados]));
+    fs.renameSync(tmp, this.arquivoAnexo(id));
+  }
+
+  lerAnexo(id) {
+    if (!this.chave) throw new Error('Banco não está aberto.');
+    const arq = this.arquivoAnexo(id);
+    if (!fs.existsSync(arq)) throw new Error('O arquivo deste anexo não foi encontrado na pasta de dados.');
+    const buf = fs.readFileSync(arq);
+    const d = crypto.createDecipheriv('aes-256-gcm', this.chave, buf.subarray(0, 12));
+    d.setAuthTag(buf.subarray(12, 28));
+    return Buffer.concat([d.update(buf.subarray(28)), d.final()]);
+  }
+
+  apagarAnexo(id) {
+    try { fs.unlinkSync(this.arquivoAnexo(id)); } catch { /* já não existe */ }
+  }
+
   // ---------- cópias de segurança ----------
 
   get pastaBackup() { return path.join(this.pasta, PASTA_BACKUP); }

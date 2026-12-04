@@ -91,6 +91,8 @@ const ICONE_IND = {
 let denuncias = [];
 let telaAtual = '';
 let ficha = null; // { d, original, sujo }
+let acoes = []; // ações de combate (tela em acoes.js)
+let fichaAcao = null; // { a, original, sujo, nova }
 let ligacoesIdx = null;
 const filtros = { busca: '', status: new Set(), ano: '', cultura: '', forma: '', orgao: '', municipio: '', especial: '', ids: null, rotuloIds: '' };
 let ordem = { campo: 'numero', desc: true };
@@ -111,6 +113,8 @@ const ativosDe = (tipo) => cadastros[tipo].filter((x) => x.ativo).map((x) => x.n
 
 async function carregar() {
   denuncias = await chamar('listar');
+  acoes = await chamar('listarAcoes');
+  $('#nav-acoes').textContent = acoes.length;
   cadastros = await chamar('listarCadastros');
   M.definirCadastros(cadastros);
   padronizacao = await chamar('lerPadronizacao');
@@ -539,7 +543,7 @@ $('#btn-atualizacao').addEventListener('click', oferecerAtualizacao);
 let ultimoUso = Date.now();
 ['mousemove', 'keydown', 'mousedown', 'wheel'].forEach((ev) => document.addEventListener(ev, () => { ultimoUso = Date.now(); }, { passive: true }));
 setInterval(() => {
-  if (!$('#app').hidden && !ficha?.sujo && Date.now() - ultimoUso > 15 * 60 * 1000) bloquear();
+  if (!$('#app').hidden && !ficha?.sujo && !fichaAcao?.sujo && Date.now() - ultimoUso > 15 * 60 * 1000) bloquear();
 }, 30000);
 
 // =====================================================================
@@ -550,10 +554,15 @@ async function ir(tela, param) {
     const ok = await confirmar('Sair sem salvar?', 'Há alterações não salvas nesta denúncia.', 'Sair sem salvar', true);
     if (!ok) return;
   }
+  if (fichaAcao?.sujo && !(tela === 'acao' && fichaAcao.a.id && param === fichaAcao.a.id)) {
+    const ok = await confirmar('Sair sem salvar?', 'Há alterações não salvas nesta ação.', 'Sair sem salvar', true);
+    if (!ok) return;
+  }
   if (mapaLeaflet) { mapaLeaflet.remove(); mapaLeaflet = null; }
   ficha = null;
+  fichaAcao = null;
   telaAtual = tela;
-  $$('#nav button').forEach((b) => b.classList.toggle('ativo', b.dataset.tela === tela || (tela === 'ficha' && b.dataset.tela === 'lista')));
+  $$('#nav button').forEach((b) => b.classList.toggle('ativo', b.dataset.tela === tela || (tela === 'ficha' && b.dataset.tela === 'lista') || (tela === 'acao' && b.dataset.tela === 'acoes')));
   moverIndicadorNav();
   const p = $('#principal');
   p.scrollTop = 0;
@@ -561,6 +570,8 @@ async function ir(tela, param) {
   else if (tela === 'lista') telaLista(p);
   else if (tela === 'nova') telaFicha(p, null);
   else if (tela === 'ficha') telaFicha(p, denuncias.find((d) => d.id === param));
+  else if (tela === 'acoes') telaAcoes(p);
+  else if (tela === 'acao') telaAcao(p, param);
   else if (tela === 'mapa') telaMapa(p);
   else if (tela === 'config') await telaConfig(p);
   else if (tela === 'padronizar') telaPadronizar(p, param);
@@ -586,12 +597,13 @@ document.addEventListener('keydown', (e) => {
   if ($('#app').hidden || $('#camada-dialogo').innerHTML) return;
   const ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && e.key.toLowerCase() === 's' && ficha) { e.preventDefault(); salvarFicha(); }
+  else if (ctrl && e.key.toLowerCase() === 's' && fichaAcao) { e.preventDefault(); salvarAcao(); }
   else if (ctrl && e.key.toLowerCase() === 'n') { e.preventDefault(); ir('nova'); }
   else if (ctrl && e.key.toLowerCase() === 'f') { e.preventDefault(); if (telaAtual !== 'lista') ir('lista').then(() => $('#busca')?.focus()); else $('#busca')?.focus(); }
   else if (ctrl && e.key.toLowerCase() === 'l') { e.preventDefault(); bloquear(); }
 });
 
-window.addEventListener('beforeunload', (e) => { if (ficha?.sujo) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', (e) => { if (ficha?.sujo || fichaAcao?.sujo) { e.preventDefault(); e.returnValue = ''; } });
 
 function cabecalho(titulo, sub, acoes = '') {
   return `<header class="cabecalho"><div><h2>${titulo}</h2>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="acoes">${acoes}</div></header>`;
@@ -809,6 +821,8 @@ function telaPainel(p) {
       <section class="cartao c4"><h3>Como a denúncia chegou</h3><div class="corpo">${barras(porForma, { onde: 'forma' })}</div></section>
       <section class="cartao c4"><h3>Órgãos acionados</h3><div class="corpo">${barras(porOrgao, { onde: 'orgao' })}</div></section>
 
+      ${secaoAcoesPainel()}
+
       <section class="cartao c6"><h3>Municípios com mais denúncias <small>top 10</small></h3><div class="corpo">${barras(porMun, { onde: 'municipio', rotulo: (k) => esc(nomesMun.get(k) || k), dica: (k, v) => `${nomesMun.get(k) || k}: ${v}` })}</div></section>
       <section class="cartao c6"><h3>Enviadas sem retorno há +90 dias <small>${semRet.length}</small></h3><div class="corpo">
         ${semRet.length ? `<ul class="lista-simples">${semRet.slice(0, 8).map((d) => `<li data-abrir="${d.id}"><span class="prot">${esc(d.protocolo)}</span><span class="desc">${esc(nomeDe(d))}</span><span class="lado">${diasEntre(dataEnvio(d) || d.dataRecebimento)} dias</span></li>`).join('')}</ul>
@@ -841,6 +855,7 @@ function telaPainel(p) {
   }));
   $$('[data-abrir]', p).forEach((el) => el.addEventListener('click', () => ir('ficha', el.dataset.abrir)));
   $$('[data-grupo]', p).forEach((el) => el.addEventListener('click', () => abrirListaCom({ ids: new Set(JSON.parse(el.dataset.grupo)), rotuloIds: el.dataset.rotulo })));
+  ligarSecaoAcoesPainel(p);
 }
 
 // =====================================================================
@@ -1099,6 +1114,7 @@ function telaFicha(p, existente) {
     <aside class="lateral-ficha">
       <section class="cartao"><h3>Pronta para envio?</h3><div class="corpo" id="painel-checklist"></div></section>
       <section class="cartao"><h3>Possíveis ligações <small id="n-ligacoes"></small></h3><div class="corpo" id="painel-ligacoes"></div></section>
+      ${nova ? '' : cartaoAcoesDaDenuncia(d)}
       ${nova ? '' : `<section class="cartao"><h3>Histórico</h3><div class="corpo"><ul class="historico">${(d.historico || []).slice().reverse().map((h) => `<li><time>${new Date(h.quando).toLocaleString('pt-BR')} · ${esc(h.usuario || '')}</time>${esc(h.texto)}</li>`).join('')}</ul></div></section>`}
     </aside>
   </div>
@@ -1291,6 +1307,7 @@ function telaFicha(p, existente) {
   desenharMunicipios();
 
   atualizarLaterais();
+  if (!nova) ligarCartaoAcoes(d);
   if (nova) $('[data-c="formaRecebimento"]').focus();
 }
 let telaAnteriorAFicha = 'lista';
@@ -1356,7 +1373,7 @@ async function salvarFicha() {
 }
 
 // lembrar de onde a ficha foi aberta
-document.addEventListener('click', () => { if (telaAtual && telaAtual !== 'ficha' && telaAtual !== 'nova') telaAnteriorAFicha = telaAtual; }, true);
+document.addEventListener('click', () => { if (telaAtual && telaAtual !== 'ficha' && telaAtual !== 'nova') telaAnteriorAFicha = telaAtual === 'acao' ? 'acoes' : telaAtual; }, true);
 
 // =====================================================================
 //  MAPA

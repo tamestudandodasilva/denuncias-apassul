@@ -204,13 +204,17 @@ function migrarDados(b) {
     b.cadastros = Modelo.cadastrosPadrao();
     mudou = true;
   }
+  if (!Array.isArray(b.acoes)) {
+    b.acoes = [];
+    mudou = true;
+  }
   if (Modelo.completarCadastros(b.cadastros, b.denuncias)) mudou = true;
   Modelo.definirCadastros(b.cadastros);
   return mudou;
 }
 
 function bancoNovo() {
-  return { versao: 2, criadoEm: new Date().toISOString(), denuncias: [], usuarios: [], migracoes: { cpfSeparado: true, orgaos: true, parceirosLista: true, orgaosBlocos: true, andamentoRetirado: true }, cadastros: Modelo.cadastrosPadrao() };
+  return { versao: 2, criadoEm: new Date().toISOString(), denuncias: [], acoes: [], usuarios: [], migracoes: { cpfSeparado: true, orgaos: true, parceirosLista: true, orgaosBlocos: true, andamentoRetirado: true }, cadastros: Modelo.cadastrosPadrao() };
 }
 
 function iniciarSessao(u) {
@@ -460,6 +464,12 @@ ipcMain.handle('salvarCadastro', resposta((tipo, item) => {
         d.historico = d.historico || [];
         d.historico.push({ quando: agora, usuario: quem(), texto: `${um === 'órgão' ? 'Órgão' : 'Parceiro'} renomeado no cadastro: “${reg.nome}” → “${nome}”` });
       }
+      for (const a of acoesAbertas()) {
+        const l = a[tipo] || [];
+        if (!l.includes(reg.nome)) continue;
+        a[tipo] = l.map((x) => (x === reg.nome ? nome : x));
+        registrarNaAcao(a, `${um === 'órgão' ? 'Órgão' : 'Parceiro'} renomeado no cadastro: “${reg.nome}” → “${nome}”`);
+      }
     }
     Object.assign(reg, limpo);
     if (typeof item.ativo === 'boolean') reg.ativo = item.ativo;
@@ -483,6 +493,8 @@ ipcMain.handle('excluirCadastro', resposta((tipo, id) => {
   const nome = cad[tipo][i].nome;
   const chave = Modelo.CHAVE_BLOCO[tipo];
   const usos = banco.banco.denuncias.filter((d) => (d[tipo] || []).some((x) => x[chave] === nome)).length;
+  const usosAcoes = acoesAbertas().filter((a) => (a[tipo] || []).includes(nome)).length;
+  if (usosAcoes && !usos) throw new Error(`“${nome}” aparece em ${usosAcoes} ação(ões) e não pode ser excluído. Use “Desativar”.`);
   if (usos) throw new Error(`“${nome}” aparece em ${usos} denúncia(s) e não pode ser excluído. Use “Desativar”: ele some da lista para novas denúncias e continua nas antigas.`);
   cad[tipo].splice(i, 1);
   Modelo.definirCadastros(cad);
@@ -501,6 +513,176 @@ ipcMain.handle('excluir', resposta((id) => {
   lista.splice(i, 1);
   banco.gravar();
   return true;
+}));
+
+// ---------- Ações de combate à pirataria ----------
+const LIMITE_ANEXO = 50 * 1024 * 1024; // 50 MB por arquivo
+const PASTA_ABERTOS = path.join(app.getPath('temp'), 'Protocolo Denuncias - anexos abertos');
+const limparAbertos = () => { try { fs.rmSync(PASTA_ABERTOS, { recursive: true, force: true }); } catch { /* em uso */ } };
+app.whenReady().then(limparAbertos);
+app.on('will-quit', limparAbertos);
+
+const ROTULOS_ACAO = {
+  titulo: 'Nome', tipo: 'Tipo', orgaos: 'Órgãos', parceiros: 'Parceiros', data: 'Data', dataFim: 'Data de término',
+  municipios: 'Municípios', localidade: 'Localidade', denuncias: 'Denúncias atendidas', resultado: 'Resultado', observacoes: 'Observações',
+};
+const texto = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
+const dataOk = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
+
+function acoesAbertas() {
+  const b = banco.banco;
+  if (!Array.isArray(b.acoes)) b.acoes = [];
+  return b.acoes;
+}
+
+function acharAcao(id) {
+  const a = acoesAbertas().find((x) => x.id === id);
+  if (!a) throw new Error('Ação não encontrada.');
+  return a;
+}
+
+// Só aceita os campos conhecidos, com os tipos certos
+function limparAcao(a) {
+  const ids = new Set(banco.banco.denuncias.map((d) => d.id));
+  const nomes = (l, validos) => [...new Set((Array.isArray(l) ? l : []).map((x) => texto(x, 60)).filter((x) => x && validos.includes(x)))];
+  const r = a.resultado || {};
+  return {
+    titulo: texto(a.titulo, 160),
+    tipo: Modelo.TIPOS_ACAO.some((t) => t.id === a.tipo) ? a.tipo : 'orgao',
+    orgaos: nomes(a.orgaos, Modelo.ORGAOS),
+    parceiros: nomes(a.parceiros, Modelo.PARCEIROS),
+    data: dataOk(a.data),
+    dataFim: dataOk(a.dataFim),
+    situacao: Modelo.SITUACAO_ACAO.some((s) => s.id === a.situacao) ? a.situacao : 'PLANEJADA',
+    municipios: (Array.isArray(a.municipios) ? a.municipios : []).filter((m) => m && m.ibge).slice(0, 50)
+      .map((m) => ({ ibge: Number(m.ibge) || texto(m.ibge, 10), nome: texto(m.nome, 80), uf: texto(m.uf, 2) })),
+    localidade: texto(a.localidade, 300),
+    denuncias: [...new Set((Array.isArray(a.denuncias) ? a.denuncias : []).filter((id) => ids.has(id)))],
+    resultado: {
+      volume: texto(r.volume, 30),
+      unidade: Modelo.UNIDADES_VOLUME.includes(r.unidade) ? r.unidade : 'kg',
+      autuacoes: texto(r.autuacoes, 10).replace(/\D/g, ''),
+      apreensao: texto(r.apreensao, 300),
+      descricao: texto(r.descricao),
+    },
+    observacoes: texto(a.observacoes),
+  };
+}
+
+function registrarNaAcao(a, txt) {
+  a.historico = a.historico || [];
+  a.historico.push({ quando: new Date().toISOString(), usuario: quem(), texto: txt });
+}
+
+ipcMain.handle('listarAcoes', resposta(() => {
+  exigirAberto();
+  return acoesAbertas();
+}));
+
+ipcMain.handle('salvarAcao', resposta((a) => {
+  exigirAberto();
+  const lista = acoesAbertas();
+  const agora = new Date().toISOString();
+  const limpo = limparAcao(a || {});
+  if (!limpo.titulo) throw new Error('Dê um nome para a ação (ex.: Operação Semente Segura IV).');
+  let reg;
+  if (!a.id) {
+    const ano = parseInt(String(limpo.data || agora).slice(0, 4), 10) || new Date().getFullYear();
+    reg = { ...Modelo.novaAcao(), ...limpo, ano, numero: lista.reduce((m, x) => Math.max(m, x.numero || 0), 0) + 1 };
+    reg.codigo = Modelo.proximoCodigoAcao(lista, ano);
+    reg.id = 'a' + reg.numero + '-' + Date.now().toString(36);
+    reg.criadoEm = agora;
+    reg.criadoPor = quem();
+    reg.historico = [];
+    registrarNaAcao(reg, `Ação registrada (${limpo.situacao.toLowerCase()})`);
+    lista.push(reg);
+  } else {
+    reg = acharAcao(a.id);
+    const mudou = Object.keys(ROTULOS_ACAO).filter((k) => JSON.stringify(reg[k]) !== JSON.stringify(limpo[k])).map((k) => ROTULOS_ACAO[k]);
+    if (reg.situacao !== limpo.situacao) mudou.unshift(`Situação: ${reg.situacao} → ${limpo.situacao}`);
+    Object.assign(reg, limpo); // anexos e histórico ficam como estão no banco
+    if (mudou.length) registrarNaAcao(reg, 'Alterado: ' + mudou.join('; '));
+  }
+  reg.atualizadoEm = agora;
+  banco.gravar();
+  return reg;
+}));
+
+ipcMain.handle('excluirAcao', resposta((id) => {
+  exigirAdmin();
+  const lista = acoesAbertas();
+  const i = lista.findIndex((x) => x.id === id);
+  if (i < 0) throw new Error('Ação não encontrada.');
+  banco.backup('antes-excluir-acao');
+  banco.banco.acoesExcluidas = banco.banco.acoesExcluidas || [];
+  banco.banco.acoesExcluidas.push({ ...lista[i], excluidaEm: new Date().toISOString(), excluidaPor: quem() });
+  lista.splice(i, 1); // os arquivos dos anexos continuam na pasta (dá para recuperar pela lixeira interna)
+  banco.gravar();
+  return true;
+}));
+
+ipcMain.handle('anexarArquivos', resposta(async (id) => {
+  exigirAberto();
+  acharAcao(id);
+  const r = await dialog.showOpenDialog(janela, {
+    title: 'Escolha os arquivos ou fotos da ação',
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: 'Fotos, documentos e planilhas', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'bmp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'txt', 'odt', 'ods', 'ppt', 'pptx', 'zip', 'mp4', 'mov', 'mp3', 'ogg', 'opus', 'm4a'] },
+      { name: 'Todos os arquivos', extensions: ['*'] },
+    ],
+  });
+  if (r.canceled || !r.filePaths.length) return { acao: acharAcao(id), grandes: [] };
+  const grandes = [];
+  const novos = [];
+  for (const arq of r.filePaths) {
+    const st = fs.statSync(arq);
+    if (st.size > LIMITE_ANEXO) { grandes.push(path.basename(arq)); continue; }
+    const anexo = {
+      id: 'x' + crypto.randomBytes(8).toString('hex'),
+      nome: path.basename(arq).slice(0, 200),
+      tamanho: st.size,
+      tipo: path.extname(arq).slice(1).toLowerCase().slice(0, 10),
+      quando: new Date().toISOString(),
+      por: quem(),
+    };
+    banco.gravarAnexo(anexo.id, fs.readFileSync(arq));
+    novos.push(anexo);
+  }
+  const a = acharAcao(id); // pode ter mudado enquanto a janela de escolha estava aberta
+  if (novos.length) {
+    a.anexos = [...(a.anexos || []), ...novos];
+    registrarNaAcao(a, `Anexado: ${novos.map((x) => x.nome).join(', ')}`);
+    a.atualizadoEm = new Date().toISOString();
+    banco.gravar();
+  }
+  return { acao: a, grandes };
+}));
+
+ipcMain.handle('abrirAnexo', resposta(async (id, anexoId) => {
+  exigirAberto();
+  const anexo = (acharAcao(id).anexos || []).find((x) => x.id === anexoId);
+  if (!anexo) throw new Error('Anexo não encontrado.');
+  const pasta = path.join(PASTA_ABERTOS, anexo.id);
+  fs.mkdirSync(pasta, { recursive: true });
+  const destino = path.join(pasta, anexo.nome.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'anexo');
+  fs.writeFileSync(destino, banco.lerAnexo(anexo.id));
+  const erro = await shell.openPath(destino);
+  if (erro) throw new Error('O Windows não conseguiu abrir este arquivo: ' + erro);
+  return true;
+}));
+
+ipcMain.handle('removerAnexo', resposta((id, anexoId) => {
+  exigirAberto();
+  const a = acharAcao(id);
+  const i = (a.anexos || []).findIndex((x) => x.id === anexoId);
+  if (i < 0) throw new Error('Anexo não encontrado.');
+  const [tirado] = a.anexos.splice(i, 1);
+  a.anexosRemovidos = [...(a.anexosRemovidos || []), { ...tirado, removidoEm: new Date().toISOString(), removidoPor: quem() }];
+  registrarNaAcao(a, `Anexo removido: ${tirado.nome}`);
+  a.atualizadoEm = new Date().toISOString();
+  banco.gravar();
+  return a;
 }));
 
 // ---------- Padronização ----------
@@ -617,12 +799,14 @@ ipcMain.handle('restaurarBackup', resposta((arquivo, credenciais) => {
   exigirAdmin();
   const copia = banco.lerBackup(arquivo, credenciais || {});
   if (!copia || !Array.isArray(copia.denuncias)) throw new Error('A cópia não tem denúncias.');
+  const copiaTemAcoes = Array.isArray(copia.acoes);
   migrarDados(copia);
   banco.backup('antes-restaurar');
   const b = banco.banco;
   b.denuncias = copia.denuncias;
   b.excluidas = copia.excluidas || [];
   b.padronizacao = copia.padronizacao || { ignorados: [] };
+  if (copiaTemAcoes) { b.acoes = copia.acoes; b.acoesExcluidas = copia.acoesExcluidas || []; } // cópias antigas (antes da 1.4) não têm ações: as atuais ficam
   b.restauradoEm = { quando: new Date().toISOString(), arquivo: path.basename(arquivo), por: quem() };
   Modelo.completarCadastros(cadastrosAbertos(), b.denuncias); // a lista atual continua; nomes da cópia entram nela
   Modelo.definirCadastros(b.cadastros);

@@ -391,7 +391,67 @@
     return partes.join('; ');
   }
 
+  // ---------- Ações de combate à pirataria ----------
+  // Uma ação (investigação privada ou operação com órgãos) pode atender várias denúncias.
+  const TIPOS_ACAO = [
+    { id: 'privada', nome: 'Investigação privada', cor: '#e4e1f5', texto: '#3b2d7a' },
+    { id: 'orgao', nome: 'Órgão público', cor: '#d8ecf7', texto: '#0b3f5c' },
+  ];
+  const SITUACAO_ACAO = [
+    { id: 'PLANEJADA', cor: '#e6e6e6', texto: '#333333' },
+    { id: 'EM ANDAMENTO', cor: '#ffe699', texto: '#5c4500' },
+    { id: 'CONCLUÍDA', cor: '#9bd38f', texto: '#173d12' },
+    { id: 'CANCELADA', cor: '#ff9a4d', texto: '#4d2200' },
+  ];
+  const UNIDADES_VOLUME = ['kg', 'sacas', 't'];
+
+  function novaAcao() {
+    return {
+      id: '',
+      numero: null,
+      ano: new Date().getFullYear(),
+      codigo: '',
+      titulo: '', // nome da operação ou da investigação
+      tipo: 'orgao',
+      orgaos: [], // nomes do cadastro de órgãos
+      parceiros: [], // nomes do cadastro de parceiros
+      data: '',
+      dataFim: '',
+      situacao: 'PLANEJADA',
+      municipios: [], // [{ ibge, nome, uf }]
+      localidade: '',
+      denuncias: [], // ids das denúncias atendidas
+      resultado: { volume: '', unidade: 'kg', autuacoes: '', apreensao: '', descricao: '' },
+      observacoes: '',
+      anexos: [], // [{ id, nome, tamanho, tipo, quando, por }]
+      historico: [],
+      criadoEm: '',
+      atualizadoEm: '',
+    };
+  }
+
+  // "A001/26": numeração própria das ações, por ano
+  function proximoCodigoAcao(acoes, ano) {
+    const aa = String(ano).slice(-2);
+    let max = 0;
+    for (const a of acoes || []) {
+      const m = String(a.codigo || '').match(/^(\d{1,4})\/(\d{2})$/);
+      if (m && m[2] === aa) max = Math.max(max, parseInt(m[1], 10));
+    }
+    return String(max + 1).padStart(3, '0') + '/' + aa;
+  }
+
+  // Volume apreendido em kg (para somar ações com unidades diferentes; saca = 40 kg)
+  function volumeEmKg(r) {
+    const v = parseFloat(String((r && r.volume) || '').replace(/\./g, '').replace(',', '.'));
+    if (!isFinite(v) || v <= 0) return 0;
+    if (r.unidade === 't') return v * 1000;
+    if (r.unidade === 'sacas') return v * 40;
+    return v;
+  }
+
   const api = {
+    TIPOS_ACAO, SITUACAO_ACAO, UNIDADES_VOLUME, novaAcao, proximoCodigoAcao, volumeEmKg,
     STATUS, STATUS_ABERTOS, ETAPAS, FORMAS, CULTURAS, ORGAOS, OPERACOES, PARCEIROS, SITUACAO_ORGAO, RESUMOS_RETORNO,
     novaDenuncia, chaveProtocolo, proximoProtocolo, proximoNumero, lerCoordenadas, soDigitos, checklist,
     lerOrgaos, arrumarOrgaos, novoOrgao, converterOrgaos, separarPorRotulo, novoParceiro, converterParceiros, formatarCPF, formatarCNPJ, cpfValido, cnpjValido, separarDocumentos, moverDocumentos,
