@@ -945,6 +945,13 @@ h2 .ajuda, h3 .ajuda { vertical-align: 2px; }
 .tabela tbody tr.em-acao td:first-child { box-shadow: inset 3px 0 0 #7a5af8; }
 .tabela tbody tr.em-acao.so-orgao td:first-child { box-shadow: inset 3px 0 0 #2e6fd8; }
 
+/* ---------- v1.4.5: cor própria de cada ação ---------- */
+.acao-colorida .prot-acao { color: var(--cor-acao); display: inline-flex; align-items: center; gap: 6px; }
+.acao-colorida .prot-acao::before { content: ''; width: 9px; height: 9px; border-radius: 99px; background: var(--cor-acao); flex: none; }
+.tabela-acoes tbody tr.acao-colorida td:first-child { box-shadow: inset 4px 0 0 var(--cor-acao); }
+.acao-topo.acao-colorida { border-left: 5px solid var(--cor-acao); }
+.acao-topo.acao-colorida .acao-codigo b { color: var(--cor-acao); }
+
 /* ---------- menos movimento (acessibilidade do Windows) ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }

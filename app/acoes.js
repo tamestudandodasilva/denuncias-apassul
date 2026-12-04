@@ -83,6 +83,14 @@ function filtrarAcoes() {
   }).sort((a, b) => (b.data || b.criadoEm || '').localeCompare(a.data || a.criadoEm || '') || (b.numero || 0) - (a.numero || 0));
 }
 
+// Cor própria de cada ação (pela ordem de criação, para ações vizinhas terem cores diferentes)
+const CORES_ACAO = ['#0e9384', '#e8590c', '#d6336c', '#4c6ef5', '#2f9e44', '#f08c00', '#1098ad', '#ae3ec9', '#a1663a', '#e03131'];
+function corAcao(a) {
+  const ordem = acoes.slice().sort((x, y) => String(x.criadoEm || x.codigo || '').localeCompare(String(y.criadoEm || y.codigo || '')));
+  const i = ordem.findIndex((x) => x.id === a.id);
+  return CORES_ACAO[(i < 0 ? acoes.length : i) % CORES_ACAO.length];
+}
+
 function telaAcoes(p) {
   const anos = [...new Set(acoes.map((a) => a.ano).filter(Boolean))].sort((a, b) => b - a);
   const quem = [...new Set(acoes.flatMap(quemDe))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -119,8 +127,8 @@ function telaAcoes(p) {
         muns.length ? muns[0].replace(/\s*\(.*\)$/, '').replace(/\/[A-Z]{2}$/, '') + (muns.length > 1 ? ` +${muns.length - 1}` : '') : '',
       ].filter(Boolean).map(esc).join(' · ');
       const prazo = a.prazo ? `<span class="${prazoVencido(a) ? 'prazo-vencido' : ''}">prazo ${dataBR(a.prazo).slice(0, 5)}${prazoVencido(a) ? ' · vencido' : ''}</span>` : '';
-      return `<tr data-id="${esc(a.id)}">
-        <td><div class="prot">${esc(a.codigo)}</div><div class="fraco">${dataBR(a.data) || 'sem data'}</div></td>
+      return `<tr data-id="${esc(a.id)}" class="acao-colorida" style="--cor-acao:${corAcao(a)}">
+        <td><div class="prot prot-acao">${esc(a.codigo)}</div><div class="fraco">${dataBR(a.data) || 'sem data'}</div></td>
         <td class="quebra"><div class="acao-nome">${esc(a.titulo)}</div><div class="fraco acao-sub">${[linha2, prazo].filter(Boolean).join(' · ')}</div></td>
         <td><div class="tipo-ponto t-${esc(a.tipo)}">${esc(tipoAcao(a.tipo).nome)}</div><div class="fraco quebra">${esc(quemDe(a).join(', ')) || '—'}</div></td>
         <td>${barraAndamento(a)}</td>
@@ -183,7 +191,7 @@ function telaAcao(p, param) {
     `<button class="btn" id="ac-voltar">${ICONE.voltar}Voltar</button>`) + `
   <div class="conteudo">
     <div class="ficha-acao" id="form-acao">
-      <section class="cartao acao-topo">
+      <section class="cartao acao-topo acao-colorida" style="--cor-acao:${corAcao(a)}">
         <div class="acao-topo-linha">
           <div class="acao-codigo"><span>Ação</span><b>${esc(a.codigo)}</b></div>
           <select data-a="situacao" class="situacao-sel" id="ac-situacao" title="Situação da ação" style="background:${st.cor};color:${st.texto}">${M.SITUACAO_ACAO.map((s) => `<option value="${esc(s.id)}" data-cor="${s.cor}" ${s.id === a.situacao ? 'selected' : ''}>${esc(s.id)}</option>`).join('')}</select>
@@ -639,7 +647,7 @@ function secaoAcoesPainel() {
       ${pares.length ? `<div class="barras">${pares.map(([k, v], i) => `<div class="barra-linha" style="--i:${i}" data-acoes-quem="${esc(k)}" data-dica="${esc(k)}: ${v} ação(ões)"><div class="nome">${esc(k)}</div><div class="trilho"><div class="preenchido" style="width:${(v / max) * 100}%"></div></div><div class="num">${v}</div></div>`).join('')}</div>` : '<div class="vazio">Nenhuma ação registrada ainda.</div>'}
     </div></section>
     <section class="cartao c4"><h3>Últimas ações</h3><div class="corpo">
-      ${ultimas.length ? `<ul class="lista-simples">${ultimas.map((a) => `<li data-abrir-acao="${esc(a.id)}"><span class="prot">${esc(a.codigo)}</span><span class="desc">${esc(a.titulo)}</span><span class="lado">${chipSituacaoAcao(a.situacao)}</span></li>`).join('')}</ul>`
+      ${ultimas.length ? `<ul class="lista-simples">${ultimas.map((a) => `<li data-abrir-acao="${esc(a.id)}" class="acao-colorida" style="--cor-acao:${corAcao(a)}"><span class="prot prot-acao">${esc(a.codigo)}</span><span class="desc">${esc(a.titulo)}</span><span class="lado">${chipSituacaoAcao(a.situacao)}</span></li>`).join('')}</ul>`
         : `<div class="vazio">Nenhuma ação registrada ainda.</div><button class="btn pequeno" data-nova-acao="1" style="margin-top:8px">${ICONE.mais}Registrar a primeira</button>`}
     </div></section>`;
 }
