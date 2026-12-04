@@ -77,6 +77,14 @@ const ICONE = {
   salvar: '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v6h8M7 21v-7h10v7"/></svg>',
 };
 
+const ICONE_IND = {
+  total: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2.5" width="8" height="4" rx="1.2"/><path d="M16 4.5h2a2 2 0 0 1 2 2V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2h2"/><path d="M8.5 13.5l2.5 2.5 4.5-5"/></svg>',
+  aberto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  retorno: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>',
+  fiscal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21.5c-4.6-1.7-8-6-8-11V5l8-3 8 3v5.5c0 5-3.4 9.3-8 11z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>',
+  conferir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
+};
+
 // =====================================================================
 //  Estado
 // =====================================================================
@@ -183,6 +191,20 @@ function celebrarProtocolo(protocolo) {
   tempo = setTimeout(fechar, 2600);
 }
 
+// Fecha o diálogo na hora (a camada fica livre para outro), mas deixa uma cópia
+// "fantasma" sumindo por cima por um instante, para a saída ser suave.
+function sairDialogo(camada) {
+  const fundo = camada.firstElementChild;
+  if (fundo && !Vida.calmo()) {
+    const fantasma = fundo.cloneNode(true);
+    fantasma.classList.add('saindo');
+    fantasma.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(fantasma);
+    setTimeout(() => fantasma.remove(), 200);
+  }
+  camada.innerHTML = '';
+}
+
 // Diálogo genérico. Campos com atributo name dentro do html são devolvidos em "campos".
 // validar(campos, valor) pode devolver uma mensagem de erro para manter o diálogo aberto.
 function dialogo({ titulo, html, botoes = [{ rotulo: 'OK', valor: true, classe: 'primario' }], entrada, largura, validar }) {
@@ -212,7 +234,7 @@ function dialogo({ titulo, html, botoes = [{ rotulo: 'OK', valor: true, classe: 
         if (erro) { $('.dialogo-erro', camada).textContent = erro; return; }
       }
       fechando = true;
-      camada.innerHTML = '';
+      sairDialogo(camada);
       document.removeEventListener('keydown', tecla, true);
       resolve({ valor, texto, campos });
     };
@@ -314,7 +336,7 @@ const MODOS_ACESSO = {
 };
 
 async function iniciar() {
-  const est = await chamar('estado');
+  const [est] = await Promise.all([chamar('estado'), Vida.abertura()]);
   $('#info-versao').textContent = 'Versão ' + est.versao;
   if (est.aberto && est.usuario) { usuario = est.usuario; if (!usuario.trocarSenha) return entrarNoApp(); modoAcesso = 'trocar'; }
   else modoAcesso = !est.existe ? 'criar' : est.formato === 1 ? 'converter' : 'entrar';
@@ -344,6 +366,18 @@ function mostrarBloqueio() {
   if ($('#ac-login') && ultimo && modoAcesso === 'entrar') $('#ac-login').value = ultimo;
   const primeiro = $$('#campos-acesso input').find((i) => !i.value) || $('#campos-acesso input');
   setTimeout(() => primeiro?.focus(), 30);
+  const caixa = $('#form-senha');
+  caixa.classList.remove('entra');
+  void caixa.offsetWidth;
+  caixa.classList.add('entra');
+}
+
+// A caixa de entrada "balança" quando algo dá errado
+function tremerEntrada() {
+  const caixa = $('#form-senha');
+  caixa.classList.remove('treme');
+  void caixa.offsetWidth;
+  caixa.classList.add('treme');
 }
 
 $('#form-senha').addEventListener('submit', async (e) => {
@@ -355,10 +389,10 @@ $('#form-senha').addEventListener('submit', async (e) => {
   erro.textContent = '';
   // conferências simples antes de chamar
   const vazio = $$('#campos-acesso input').find((i) => !i.value.trim());
-  if (vazio) { erro.textContent = 'Preencha todos os campos.'; vazio.focus(); return; }
+  if (vazio) { erro.textContent = 'Preencha todos os campos.'; tremerEntrada(); vazio.focus(); return; }
   if (v.senha2 !== undefined) {
-    if (v.senha.length < 6) { erro.textContent = 'A senha precisa ter pelo menos 6 caracteres.'; $('#ac-senha').focus(); return; }
-    if (v.senha !== v.senha2) { erro.textContent = 'As senhas não conferem.'; $('#ac-senha2').select(); return; }
+    if (v.senha.length < 6) { erro.textContent = 'A senha precisa ter pelo menos 6 caracteres.'; tremerEntrada(); $('#ac-senha').focus(); return; }
+    if (v.senha !== v.senha2) { erro.textContent = 'As senhas não conferem.'; tremerEntrada(); $('#ac-senha2').select(); return; }
   }
   btn.disabled = true;
   btn.classList.add('carregando');
@@ -375,6 +409,7 @@ $('#form-senha').addEventListener('submit', async (e) => {
     await entrarNoApp(modoAcesso === 'criar' || modoAcesso === 'converter');
   } catch (err) {
     erro.textContent = err.message;
+    tremerEntrada();
     const alvo = err.codigo === 'SENHA' ? ($('#ac-senha') || $('#ac-codigo') || $('#ac-senhaAntiga')) : null;
     if (alvo) alvo.select();
   } finally {
@@ -418,6 +453,9 @@ async function entrarNoApp(primeiraVez = false) {
   setTimeout(() => procurarAtualizacao(false), 1500);
   $('#bloqueio').hidden = true;
   $('#app').hidden = false;
+  $('#app').classList.remove('app-entra');
+  void $('#app').offsetWidth;
+  $('#app').classList.add('app-entra');
   $('#quem-nome').textContent = usuario.nome;
   $('#quem-perfil').textContent = (ehAdmin() ? 'Administrador' : 'Editor') + ' · ' + usuario.login;
   $('#quem-avatar').textContent = usuario.nome.split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
@@ -516,6 +554,7 @@ async function ir(tela, param) {
   ficha = null;
   telaAtual = tela;
   $$('#nav button').forEach((b) => b.classList.toggle('ativo', b.dataset.tela === tela || (tela === 'ficha' && b.dataset.tela === 'lista')));
+  moverIndicadorNav();
   const p = $('#principal');
   p.scrollTop = 0;
   if (tela === 'painel') telaPainel(p);
@@ -523,12 +562,25 @@ async function ir(tela, param) {
   else if (tela === 'nova') telaFicha(p, null);
   else if (tela === 'ficha') telaFicha(p, denuncias.find((d) => d.id === param));
   else if (tela === 'mapa') telaMapa(p);
-  else if (tela === 'config') telaConfig(p);
+  else if (tela === 'config') await telaConfig(p);
   else if (tela === 'padronizar') telaPadronizar(p, param);
-  else if (tela === 'usuarios') telaUsuarios(p);
+  else if (tela === 'usuarios') await telaUsuarios(p);
   else if (tela === 'cadastros') telaCadastros(p);
+  if (telaAtual === tela) Vida.entrarTela(p);
 }
 $$('#nav button').forEach((b) => b.addEventListener('click', () => ir(b.dataset.tela)));
+
+// Pílula verde que desliza até o item ativo do menu
+function moverIndicadorNav() {
+  const ind = $('#nav-indicador');
+  const ativo = $('#nav button.ativo');
+  if (!ind) return;
+  if (!ativo || ativo.hidden) { ind.style.opacity = '0'; return; }
+  ind.style.opacity = '1';
+  ind.style.transform = `translateY(${ativo.offsetTop}px)`;
+  ind.style.height = ativo.offsetHeight + 'px';
+}
+window.addEventListener('resize', moverIndicadorNav);
 
 document.addEventListener('keydown', (e) => {
   if ($('#app').hidden || $('#camada-dialogo').innerHTML) return;
@@ -698,8 +750,8 @@ function contar(lista, fn) {
 function barras(pares, { onde, rotulo = (k) => esc(k), dica = (k, v) => `${k}: ${v} denúncia(s)` } = {}) {
   if (!pares.length) return '<div class="vazio">Sem dados</div>';
   const max = Math.max(...pares.map((p) => p[1]));
-  return `<div class="barras">${pares.map(([k, v]) => `
-    <div class="barra-linha" data-filtro='${esc(JSON.stringify({ [onde]: k }))}' data-dica="${esc(dica(k, v))}">
+  return `<div class="barras">${pares.map(([k, v], i) => `
+    <div class="barra-linha" style="--i:${Math.min(i, 12)}" data-filtro='${esc(JSON.stringify({ [onde]: k }))}' data-dica="${esc(dica(k, v))}">
       <div class="nome">${rotulo(k)}</div>
       <div class="trilho"><div class="preenchido" style="width:${(v / max) * 100}%"></div></div>
       <div class="num">${v}</div>
@@ -737,16 +789,16 @@ function telaPainel(p) {
     `<button class="btn" id="p-exportar">${ICONE.excel}Exportar Excel</button><button class="btn primario" id="p-nova">${ICONE.mais}Nova denúncia</button>`) + `
   <div class="conteudo">
     <div class="indicadores">
-      <div class="cartao indicador" data-ir='{"especial":""}'><div class="rotulo">Total</div><div class="valor">${total}</div><div class="nota">desde ${porAno[0]?.[0] || '—'}</div></div>
-      <div class="cartao indicador" data-ir='{"especial":"abertas"}'><div class="rotulo">Em aberto</div><div class="valor">${abertas}</div><div class="nota">ainda exigem alguma ação</div></div>
-      <div class="cartao indicador" data-ir='{"status":["ENVIADA"]}'><div class="rotulo">Aguardando retorno</div><div class="valor">${enviadas}</div><div class="nota">${semRet.length} há mais de 90 dias</div></div>
-      <div class="cartao indicador" data-ir='{"status":["FISCALIZADA"]}'><div class="rotulo">Fiscalizadas</div><div class="valor">${fiscalizadas}</div><div class="nota">${total ? Math.round((fiscalizadas / total) * 100) : 0}% do total</div></div>
-      <div class="cartao indicador" data-ir='{"especial":"conferir"}' style="${conferir ? 'border-color:#f6d3a8' : ''}"><div class="rotulo">A classificar / conferir</div><div class="valor" style="${conferir ? 'color:var(--alerta)' : ''}">${conferir}</div><div class="nota">vieram da planilha sem cor clara</div></div>
+      <div class="cartao indicador" data-tom="marca" data-ir='{"especial":""}'><div class="ind-icone">${ICONE_IND.total}</div><div class="rotulo">Total</div><div class="valor" data-contar="${total}">${total}</div><div class="nota">desde ${porAno[0]?.[0] || '—'}</div></div>
+      <div class="cartao indicador" data-tom="azul" data-ir='{"especial":"abertas"}'><div class="ind-icone">${ICONE_IND.aberto}</div><div class="rotulo">Em aberto</div><div class="valor" data-contar="${abertas}">${abertas}</div><div class="nota">ainda exigem alguma ação</div></div>
+      <div class="cartao indicador" data-tom="ambar" data-ir='{"status":["ENVIADA"]}'><div class="ind-icone">${ICONE_IND.retorno}</div><div class="rotulo">Aguardando retorno</div><div class="valor" data-contar="${enviadas}">${enviadas}</div><div class="nota">${semRet.length} há mais de 90 dias</div></div>
+      <div class="cartao indicador" data-tom="ciano" data-ir='{"status":["FISCALIZADA"]}'><div class="ind-icone">${ICONE_IND.fiscal}</div><div class="rotulo">Fiscalizadas</div><div class="valor" data-contar="${fiscalizadas}">${fiscalizadas}</div><div class="nota">${total ? Math.round((fiscalizadas / total) * 100) : 0}% do total</div></div>
+      <div class="cartao indicador ${conferir ? 'tem-alerta' : ''}" data-tom="${conferir ? 'alerta' : 'cinza'}" data-ir='{"especial":"conferir"}'><div class="ind-icone">${ICONE_IND.conferir}</div><div class="rotulo">A classificar / conferir</div><div class="valor" data-contar="${conferir}">${conferir}</div><div class="nota">vieram da planilha sem cor clara</div></div>
     </div>
 
     <div class="painel-grade">
       <section class="cartao c7"><h3>Denúncias recebidas por ano</h3><div class="corpo">
-        <div class="colunas">${porAno.map(([a, v]) => `<div class="coluna" data-filtro='{"ano":"${a}"}' data-dica="${a}: ${v} denúncia(s)"><div class="num">${v}</div><div class="preenchido" style="height:${(v / maxAno) * 100}%"></div></div>`).join('')}</div>
+        <div class="colunas">${porAno.map(([a, v], i) => `<div class="coluna" style="--i:${i}" data-filtro='{"ano":"${a}"}' data-dica="${a}: ${v} denúncia(s)"><div class="num">${v}</div><div class="preenchido" style="height:${(v / maxAno) * 100}%"></div></div>`).join('')}</div>
         <div class="colunas-rotulos">${porAno.map(([a]) => `<span>${a}</span>`).join('')}</div>
       </div></section>
       <section class="cartao c5"><h3>Por situação</h3><div class="corpo">
@@ -1293,8 +1345,8 @@ async function salvarFicha() {
     $('#nav-total').textContent = denuncias.length;
     atualizarContadorPadronizar();
     ficha.sujo = false;
-    if (ficha.nova) celebrarProtocolo(salvo.protocolo);
-    else avisar('Alterações salvas.');
+    if (ficha.nova) { celebrarProtocolo(salvo.protocolo); Vida.som('protocolada'); }
+    else { avisar('Alterações salvas.'); Vida.som('salvo'); }
     ir('ficha', salvo.id);
   } catch (err) {
     avisar(err.message, true);
@@ -1383,6 +1435,10 @@ async function telaConfig(p) {
         <p class="explica" style="margin:0;flex:1">Versão instalada: <b>${esc(est.versao)}</b>. O programa procura versões novas sozinho ao entrar; quando houver, aparece “Nova versão” no canto inferior esquerdo. Atualizar não mexe nas denúncias.</p>
         <button class="btn" id="c-atualizacao">Procurar atualização</button>
       </div></section>
+      <section class="cartao c12"><h3>Sons</h3><div class="corpo linha-botoes">
+        <p class="explica" style="margin:0;flex:1">Um som curto e discreto ao salvar uma denúncia e ao protocolar uma denúncia nova. Vale só para este computador.</p>
+        <label class="interruptor"><input type="checkbox" id="c-sons" ${Vida.somLigado() ? 'checked' : ''}><span class="trilho-int"></span>Sons ligados</label>
+      </div></section>
       <section class="cartao c12"><h3>Significado das situações</h3><div class="corpo">
         <table class="legenda-tabela">${M.STATUS.map((s) => `<tr><td>${chip(s.id)}</td><td>${esc(s.desc)}</td><td class="fraco" style="color:var(--texto-3)">${denuncias.filter((d) => d.status === s.id).length} denúncia(s)</td></tr>`).join('')}</table>
       </div></section>
@@ -1397,6 +1453,11 @@ async function telaConfig(p) {
     if (a && a.nova) oferecerAtualizacao();
   });
   if ($('#c-restaurar')) $('#c-restaurar').onclick = (e) => ocupado(e.currentTarget, restaurarCopia);
+  $('#c-sons').addEventListener('change', (e) => {
+    Vida.ligarSom(e.target.checked);
+    if (e.target.checked) Vida.som('salvo');
+    avisar(e.target.checked ? 'Sons ligados.' : 'Sons desligados.');
+  });
   $('#form-minha-senha').addEventListener('submit', (e) => {
     e.preventDefault();
     ocupado($('#c-senha'), async () => {
