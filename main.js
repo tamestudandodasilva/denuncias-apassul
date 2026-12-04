@@ -762,12 +762,8 @@ ipcMain.handle('anexar', resposta(async (tipo, id) => {
   const r = await dialog.showOpenDialog(janela, {
     title: 'Escolha os arquivos para anexar',
     properties: ['openFile', 'multiSelections'],
-    filters: [
-      { name: 'Todos os arquivos', extensions: ['*'] },
-      { name: 'Fotos e prints', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'bmp'] },
-      { name: 'Vídeos e áudios', extensions: ['mp4', 'mov', 'webm', 'mkv', '3gp', 'avi', 'mp3', 'ogg', 'opus', 'm4a', 'aac', 'wav'] },
-      { name: 'Documentos e conversas', extensions: ['pdf', 'doc', 'docx', 'odt', 'txt', 'xls', 'xlsx', 'ods', 'csv', 'ppt', 'pptx', 'zip'] },
-    ],
+    // só "Todos os arquivos": com mais opções o Windows abria filtrando por fotos
+    filters: [{ name: 'Todos os arquivos', extensions: ['*'] }],
   });
   if (r.canceled || !r.filePaths.length) return { dono: donoDoAnexo(tipo, id), grandes: [], novos: [] };
   return guardarAnexos(tipo, id, r.filePaths.map((arq) => ({
@@ -786,9 +782,112 @@ ipcMain.handle('anexarDados', resposta((tipo, id, arquivos) => {
   }));
 }));
 
+// ---------- Links como anexo ----------
+// Busca na página o título e a imagem de prévia (as mesmas que o WhatsApp mostra).
+const NAVEGADOR = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
+async function lerAte(resp, limite) {
+  const leitor = resp.body.getReader();
+  const partes = [];
+  let total = 0;
+  while (total < limite) {
+    const { done, value } = await leitor.read();
+    if (done) break;
+    partes.push(Buffer.from(value)); total += value.length;
+  }
+  leitor.cancel().catch(() => {});
+  return Buffer.concat(partes);
+}
+const desfazerEntidades = (t) => String(t || '')
+  .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+  .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d))
+  .replace(/&([a-zA-Z])(acute|grave|circ|tilde|cedil|uml);/g, (_, l, m) => (l + { acute: '\u0301', grave: '\u0300', circ: '\u0302', tilde: '\u0303', cedil: '\u0327', uml: '\u0308' }[m]).normalize('NFC'))
+  .replace(/&ordm;/g, 'º').replace(/&ordf;/g, 'ª').replace(/&ndash;/g, '–').replace(/&mdash;/g, '—').replace(/&hellip;/g, '…').replace(/&[lr]dquo;/g, '"').replace(/&[lr]squo;/g, "'")
+  .replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+  .replace(/\s+/g, ' ').trim();
+function metaDaPagina(html) {
+  const metas = {};
+  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = m[0];
+    const chave = (tag.match(/\b(?:property|name|itemprop)\s*=\s*["']([^"']+)["']/i) || [])[1];
+    const valor = (tag.match(/\bcontent\s*=\s*"([^"]*)"/i) || tag.match(/\bcontent\s*=\s*'([^']*)'/i) || [])[1];
+    if (chave && valor != null && !(chave.toLowerCase() in metas)) metas[chave.toLowerCase()] = desfazerEntidades(valor);
+  }
+  const titulo = metas['og:title'] || metas['twitter:title'] || desfazerEntidades((html.match(/<title[^>]*>([\s\S]{0,500}?)<\/title>/i) || [])[1]);
+  const descricao = metas['og:description'] || metas['twitter:description'] || metas.description || '';
+  const imagem = metas['og:image:secure_url'] || metas['og:image'] || metas['og:image:url'] || metas['twitter:image'] || metas['twitter:image:src']
+    || (html.match(/<link\b[^>]*rel=["']image_src["'][^>]*href=["']([^"']+)["']/i) || [])[1] || '';
+  return { titulo: titulo.slice(0, 300), descricao: descricao.slice(0, 600), imagem };
+}
+async function previaDoLink(url) {
+  const r = { titulo: '', descricao: '', imagem: null };
+  const resp = await net.fetch(url, { headers: { 'User-Agent': NAVEGADOR, 'Accept-Language': 'pt-BR,pt;q=0.9' }, signal: AbortSignal.timeout(12000) });
+  const tipoResp = resp.headers.get('content-type') || '';
+  if (/^image\//i.test(tipoResp)) { // o link já é uma imagem
+    const buf = await lerAte(resp, 8 * 1024 * 1024);
+    r.imagem = buf;
+    return r;
+  }
+  if (!resp.ok || !/html|xml/i.test(tipoResp)) return r;
+  const bruto = await lerAte(resp, 1.5 * 1024 * 1024);
+  let cs = (tipoResp.match(/charset=([\w-]+)/i) || [])[1] || (bruto.toString('latin1', 0, 4000).match(/<meta[^>]+charset=["']?([\w-]+)/i) || [])[1] || 'utf-8';
+  let html;
+  try { html = new TextDecoder(cs.toLowerCase()).decode(bruto); } catch { html = bruto.toString('utf8'); }
+  const m = metaDaPagina(html);
+  r.titulo = m.titulo; r.descricao = m.descricao;
+  if (m.imagem) {
+    try {
+      const urlImg = new URL(m.imagem, resp.url || url).href;
+      if (/^https?:/i.test(urlImg)) {
+        const ri = await net.fetch(urlImg, { headers: { 'User-Agent': NAVEGADOR }, signal: AbortSignal.timeout(12000) });
+        if (ri.ok && /^image\//i.test(ri.headers.get('content-type') || '')) r.imagem = await lerAte(ri, 8 * 1024 * 1024);
+      }
+    } catch { /* sem imagem de prévia */ }
+  }
+  return r;
+}
+
+ipcMain.handle('anexarLink', resposta(async (tipo, id, dados) => {
+  exigirAberto();
+  donoDoAnexo(tipo, id);
+  let url = String((dados && dados.url) || '').trim();
+  if (!/^[a-z]+:\/\//i.test(url)) url = 'https://' + url;
+  let u;
+  try { u = new URL(url); } catch { throw new Error('Link inválido.'); }
+  if (!/^https?:$/.test(u.protocol) || !u.hostname.includes('.')) throw new Error('Link inválido.');
+  const descricao = texto(dados && dados.descricao, 200);
+  let previa = { titulo: '', descricao: '', imagem: null };
+  try { previa = await previaDoLink(u.href); } catch { /* sem internet ou site fora do ar: fica só o link */ }
+  const site = u.hostname.replace(/^www\./, '');
+  const anexo = {
+    id: 'x' + crypto.randomBytes(8).toString('hex'),
+    tipo: 'link',
+    url: u.href.slice(0, 2000),
+    nome: (descricao || previa.titulo || site).slice(0, 200),
+    descricao,
+    titulo: previa.titulo,
+    resumo: previa.descricao,
+    site,
+    tamanho: 0,
+    imagem: !!(previa.imagem && previa.imagem.length),
+    quando: new Date().toISOString(),
+    por: quem(),
+  };
+  if (anexo.imagem) banco.gravarAnexo(anexo.id, previa.imagem);
+  const dono = donoDoAnexo(tipo, id);
+  dono.anexos = [...(dono.anexos || []), anexo];
+  registrarNoDono(tipo, dono, `Link anexado: ${anexo.url}${descricao ? ` (${descricao})` : ''}`);
+  banco.gravar();
+  return { dono, grandes: [], novos: [anexo.id] };
+}));
+
 ipcMain.handle('abrirAnexo', resposta(async (tipo, id, anexoId) => {
   exigirAberto();
   const anexo = acharAnexo(tipo, id, anexoId);
+  if (anexo.tipo === 'link') {
+    if (!/^https?:\/\//i.test(anexo.url || '')) throw new Error('Link inválido.');
+    await shell.openExternal(anexo.url);
+    return true;
+  }
   const pasta = path.join(PASTA_ABERTOS, anexo.id);
   fs.mkdirSync(pasta, { recursive: true });
   const destino = path.join(pasta, nomeSeguro(anexo.nome));

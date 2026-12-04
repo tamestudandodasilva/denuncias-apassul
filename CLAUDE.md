@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.9**.
+- Versão atual: **1.4.10**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -103,6 +103,20 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   `anexar`, `anexarDados`, `lerAnexo`, `textoDoAnexo`, `miniaturas`,
   `salvarMiniatura`, `abrirAnexo`, `removerAnexo` com (tipo 'acao'|'denuncia', id).
   O `salvar` da denúncia preserva `anexos`/`anexosRemovidos` do banco.
+- 1.4.10: visualizador de anexos corrigido: com um só anexo a foto ia para a
+  faixa da esquerda (as setas somem e a grade se deslocava) e prints altos
+  passavam da altura da tela.
+  A janela de "Anexar" abre mostrando todos os arquivos (antes abria
+  filtrando por "Fotos e prints").
+  **Links nos anexos** (ações e denúncias): botão "Adicionar link" (ou Ctrl+V
+  de um link fora de campo), com descrição opcional. O programa busca título,
+  resumo e imagem de prévia da página (og:title/og:image, canal `anexarLink`);
+  sem prévia (ex.: e-mail do Gmail/Outlook, que precisa de login) fica um
+  cartão colorido com o tipo do site. Abre no navegador. Links do denunciado
+  continuam no campo "Rede social / links" do bloco 2 · Denunciado.
+  Na página da ação, em tela larga (≥ 1600 px), "Denúncias em aberto nestes
+  municípios" fica numa coluna à direita que acompanha a rolagem; em tela
+  menor continua embaixo da lista de denúncias.
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no

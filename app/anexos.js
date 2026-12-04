@@ -17,7 +17,34 @@ const Anexos = (() => {
     office: ['docx', 'odt', 'xlsx', 'ods', 'pptx'],
     zip: ['zip'],
   };
-  const grupo = (ext) => Object.keys(GRUPOS).find((g) => GRUPOS[g].includes(ext)) || 'outro';
+  const grupo = (ext) => (ext === 'link' ? 'link' : Object.keys(GRUPOS).find((g) => GRUPOS[g].includes(ext)) || 'outro');
+  // Sites conhecidos: nome e cor do cartão quando a página não tem imagem de prévia
+  const SITES = [
+    [/(^|\.)(mail\.google\.com|outlook\.(live|office|office365)\.com|mail\.yahoo\.com|webmail\.)/, 'E-mail', '#2a63c6'],
+    [/(^|\.)instagram\.com$/, 'Instagram', '#c13584'],
+    [/(^|\.)(facebook\.com|fb\.com|fb\.watch)$/, 'Facebook', '#1877f2'],
+    [/(^|\.)(youtube\.com|youtu\.be)$/, 'YouTube', '#d62b2b'],
+    [/(^|\.)(whatsapp\.com|wa\.me)$/, 'WhatsApp', '#1e8f52'],
+    [/(^|\.)(tiktok\.com)$/, 'TikTok', '#222'],
+    [/(^|\.)(mercadolivre\.com\.br|olx\.com\.br)$/, 'Anúncio', '#c98a00'],
+    [/(^|\.)(drive|docs)\.google\.com$/, 'Google Drive', '#188038'],
+    [/\.gov\.br$/, 'Gov.br', '#1351b4'],
+  ];
+  const tipoSite = (site) => { const s = SITES.find(([re]) => re.test(site || '')); return s ? { nome: s[1], cor: s[2] } : { nome: 'Link', cor: '#4a5d72' }; };
+  function cartaoLink(x) {
+    const t = tipoSite(x.site);
+    const c = tela(W, 360); const ctx = c.getContext('2d');
+    ctx.fillStyle = t.cor; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillStyle = 'rgba(255,255,255,.16)'; retangulo(ctx, 30, 30, 64, 64, 14); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(52, 72); ctx.lineTo(72, 52); ctx.stroke();
+    ctx.beginPath(); ctx.arc(50, 64, 10, Math.PI * .75, Math.PI * 1.75); ctx.stroke();
+    ctx.beginPath(); ctx.arc(74, 60, 10, Math.PI * 1.75, Math.PI * .75); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = `bold 38px ${FONTE}`; ctx.fillText(t.nome === 'Link' ? (x.site || 'Link') : t.nome, 30, 156);
+    ctx.font = `24px ${FONTE}`; ctx.fillStyle = 'rgba(255,255,255,.94)';
+    quebrar(ctx, x.descricao || x.titulo || x.url, W - 60, 4).forEach((l, i) => ctx.fillText(l, 30, 204 + i * 32));
+    return jpeg(c);
+  }
   const COR_EXT = (ext) => {
     if (['pdf'].includes(ext)) return '#c8372d';
     if (['doc', 'docx', 'odt', 'rtf'].includes(ext)) return '#2a63c6';
@@ -273,6 +300,17 @@ const Anexos = (() => {
     const g = grupo(ext);
     const ler = () => chamar('lerAnexo', dono.tipo, dono.id, x.id);
     try {
+      if (g === 'link') {
+        const info = tipoSite(x.site).nome;
+        if (x.imagem) {
+          try {
+            const bmp = await createImageBitmap(blobDe(await ler()));
+            const img = reduzir(bmp, bmp.width, bmp.height); bmp.close();
+            return { img, info };
+          } catch { /* imagem de prévia estragada: usa o cartão */ }
+        }
+        return { img: cartaoLink(x), info };
+      }
       if (g === 'imagem') {
         const bmp = await createImageBitmap(blobDe(await ler()));
         const img = reduzir(bmp, bmp.width, bmp.height); bmp.close();
@@ -338,6 +376,7 @@ const Anexos = (() => {
     fechar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
     esq: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>',
     dir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>',
+    link: '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L11.6 6"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.6-1.6"/></svg>',
     abrir: '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>',
   };
 
@@ -373,11 +412,14 @@ const Anexos = (() => {
           ${gr === 'video' ? `<span class="anexo-play">${ICONES.play}</span>` : ''}
           ${m && m.info ? `<span class="anexo-selo">${esc(m.info)}</span>` : ''}
         </button>
-        <div class="anexo-rodape"><b title="${esc(x.nome)}">${esc(x.nome)}</b><span>${tamanho(x.tamanho)} · ${new Date(x.quando).toLocaleDateString('pt-BR')}${x.por ? ' · ' + esc(x.por) : ''}</span></div>
+        <div class="anexo-rodape"><b title="${esc(gr === 'link' ? x.url : x.nome)}">${esc(x.nome)}</b><span>${gr === 'link' ? esc(x.site) : tamanho(x.tamanho)} · ${new Date(x.quando).toLocaleDateString('pt-BR')}${x.por ? ' · ' + esc(x.por) : ''}</span></div>
         <button type="button" class="anexo-tirar" data-tirar="${esc(x.id)}" title="Remover anexo">${ICONES.fechar}</button>
       </div>`;
     }).join('')}
-      <button type="button" class="anexo-novo" data-anexar>${ICONES.clipe}<b>Anexar</b><span>ou arraste para cá<br>Ctrl+V cola um print</span></button>
+      <div class="anexo-novos">
+        <button type="button" class="anexo-novo" data-anexar>${ICONES.clipe}<b>Anexar arquivo</b><span>ou arraste para cá · Ctrl+V cola um print</span></button>
+        <button type="button" class="anexo-novo" data-link>${ICONES.link}<b>Adicionar link</b><span>e-mail, site, notícia…</span></button>
+      </div>
     </div>`;
     $$('img', g.caixa).forEach((img) => img.addEventListener('load', () => { if (img.naturalHeight > img.naturalWidth * 1.25) img.classList.add('alta'); }));
     $('[data-anexar]', g.caixa).addEventListener('click', async (e) => {
@@ -385,6 +427,7 @@ const Anexos = (() => {
       btn.disabled = true;
       try { atualizar(g, await chamar('anexar', g.dono.tipo, g.dono.id)); } catch (err) { avisar(err.message, true); } finally { if (btn.isConnected) btn.disabled = false; }
     });
+    $('[data-link]', g.caixa).addEventListener('click', () => pedirLink(g));
     $$('[data-ver]', g.caixa).forEach((b) => b.addEventListener('click', () => ver(g, b.dataset.ver)));
     $$('[data-tirar]', g.caixa).forEach((b) => b.addEventListener('click', async () => {
       const x = lista.find((y) => y.id === b.dataset.tirar);
@@ -427,7 +470,10 @@ const Anexos = (() => {
 
   function atualizar(g, r) {
     if (r.grandes?.length) avisar(`Não anexado (passa de 50 MB): ${r.grandes.join(', ')}`, true);
-    if (r.novos?.length) { avisar(r.novos.length === 1 ? 'Arquivo anexado.' : `${r.novos.length} arquivos anexados.`); Vida.som('salvo'); }
+    if (r.novos?.length) {
+      const link = r.novos.length === 1 && (r.dono.anexos || []).find((x) => x.id === r.novos[0])?.tipo === 'link';
+      avisar(link ? 'Link adicionado.' : r.novos.length === 1 ? 'Arquivo anexado.' : `${r.novos.length} arquivos anexados.`); Vida.som('salvo');
+    }
     g.dono.anexos = r.dono.anexos;
     g.aoMudar(r.dono);
     desenhar(g);
@@ -457,12 +503,40 @@ const Anexos = (() => {
     } catch (err) { avisar(err.message, true); }
   }
 
-  // Ctrl+V com uma imagem copiada (print) anexa direto
+  // Adicionar link: endereço e uma descrição opcional
+  async function pedirLink(g, inicial = '') {
+    const r = await dialogo({
+      titulo: 'Adicionar link',
+      largura: 520,
+      html: `<div class="grade" style="gap:12px">
+        <label class="campo"><span>Link</span><input name="url" class="entrada" placeholder="https://…" value="${esc(inicial)}" autocomplete="off"></label>
+        <label class="campo"><span>Descrição <small class="fraco">(opcional)</small></span><input name="descricao" class="entrada" maxlength="200" placeholder="Ex.: E-mail enviado ao MAPA em 03/12" autocomplete="off"></label>
+      </div>`,
+      botoes: [{ rotulo: 'Cancelar', valor: null }, { rotulo: 'Adicionar', valor: true, classe: 'primario' }],
+      validar: (c) => (/^(https?:\/\/)?[^\s/]+\.[^\s]{2,}/i.test(String(c.url || '').trim()) ? '' : 'Cole um link válido (ex.: https://…).'),
+    });
+    if (!r || !r.valor) return;
+    const btn = $('[data-link]', g.caixa);
+    if (btn) { btn.disabled = true; btn.classList.add('carregando'); btn.querySelector('span').textContent = 'buscando a prévia…'; }
+    try {
+      atualizar(g, await chamar('anexarLink', g.dono.tipo, g.dono.id, { url: r.campos.url, descricao: r.campos.descricao }));
+    } catch (err) {
+      avisar(err.message, true);
+      if (btn && btn.isConnected) { btn.disabled = false; btn.classList.remove('carregando'); btn.querySelector('span').textContent = 'e-mail, site, notícia…'; }
+    }
+  }
+
+  // Ctrl+V: imagem copiada (print) anexa direto; link copiado abre "Adicionar link"
   document.addEventListener('paste', (e) => {
     if (!ativo || !ativo.caixa.isConnected || $('.visor')) return;
     if (document.querySelector('.fundo-dialogo')) return;
     const arquivos = [...(e.clipboardData?.files || [])];
-    if (!arquivos.length) return;
+    if (!arquivos.length) {
+      const editando = e.target.closest && e.target.closest('input, textarea, select, [contenteditable]');
+      const txt = (e.clipboardData?.getData('text/plain') || '').trim();
+      if (!editando && /^https?:\/\/\S+$/i.test(txt)) { e.preventDefault(); pedirLink(ativo, txt); }
+      return;
+    }
     e.preventDefault();
     ativo.caixa.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     enviar(ativo, arquivos);
@@ -537,8 +611,9 @@ const Anexos = (() => {
     const x = lista[i];
     if (!x) { fecharVisor(); return; }
     el.querySelector('.visor-titulo b').textContent = x.nome;
-    el.querySelector('.visor-titulo span').textContent = `${i + 1} de ${lista.length} · ${tamanho(x.tamanho)} · ${new Date(x.quando).toLocaleDateString('pt-BR')}${x.por ? ' · ' + x.por : ''}`;
-    $$('.visor-seta', el).forEach((b) => { b.hidden = lista.length < 2; });
+    el.querySelector('.visor-titulo span').textContent = `${i + 1} de ${lista.length} · ${x.tipo === 'link' ? x.site : tamanho(x.tamanho)} · ${new Date(x.quando).toLocaleDateString('pt-BR')}${x.por ? ' · ' + x.por : ''}`;
+    el.querySelector('.visor-topo [data-v="windows"]').innerHTML = `${ICONES.abrir}${x.tipo === 'link' ? 'Abrir no navegador' : 'Abrir no Windows'}`;
+    $$('.visor-seta', el).forEach((b) => b.classList.toggle('sumida', lista.length < 2));
     const corpo = el.querySelector('.visor-corpo');
     corpo.className = 'visor-corpo';
     corpo.innerHTML = '<i class="anexo-espera"></i>';
@@ -551,6 +626,23 @@ const Anexos = (() => {
         <button type="button" class="btn primario" data-v="windows">${ICONES.abrir}Abrir no Windows</button></div>`;
     };
     try {
+      if (gr === 'link') {
+        let img = '';
+        if (x.imagem) {
+          const u = URL.createObjectURL(blobDe(await chamar('lerAnexo', g.dono.tipo, g.dono.id, x.id)));
+          visor.urls.push(u);
+          img = `<img src="${u}" alt="">`;
+        } else if (g.minis && g.minis[x.id]) img = `<img src="${esc(g.minis[x.id].img)}" alt="">`;
+        if (!vale()) return;
+        corpo.innerHTML = `<div class="visor-link">${img}<div class="visor-link-texto">
+          <span class="fraco">${esc(tipoSite(x.site).nome === 'Link' ? x.site : tipoSite(x.site).nome + ' · ' + x.site)}</span>
+          ${x.descricao ? `<b>${esc(x.descricao)}</b>` : ''}
+          ${x.titulo && x.titulo !== x.descricao ? `<div class="vl-titulo">${esc(x.titulo)}</div>` : ''}
+          ${x.resumo ? `<p>${esc(x.resumo)}</p>` : ''}
+          <a class="vl-url" data-v="windows" href="#">${esc(x.url)}</a>
+          <button type="button" class="btn primario" data-v="windows">${ICONES.abrir}Abrir no navegador</button></div></div>`;
+        return;
+      }
       if (gr === 'heic') {
         const c = telaDeRgba(await chamar('previaAnexo', g.dono.tipo, g.dono.id, x.id));
         if (!vale()) return;

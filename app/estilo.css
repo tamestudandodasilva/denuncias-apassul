@@ -976,7 +976,7 @@ h2 .ajuda, h3 .ajuda { vertical-align: 2px; }
 .anexo-novo span { font-size: 11.5px; color: var(--texto-3); line-height: 1.35; }
 
 /* visualizador */
-.visor { position: fixed; inset: 0; z-index: 900; background: rgba(12, 17, 15, .94); display: grid; grid-template-columns: 64px 1fr 64px; grid-template-rows: auto 1fr; animation: visor-entra .18s ease-out; }
+.visor { position: fixed; inset: 0; z-index: 900; background: rgba(12, 17, 15, .94); display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; grid-template-rows: auto minmax(0, 1fr); animation: visor-entra .18s ease-out; }
 @keyframes visor-entra { from { opacity: 0; } }
 .visor-topo { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 12px 16px 12px 22px; color: #fff; }
 .visor-titulo { flex: 1; min-width: 0; display: grid; }
@@ -990,11 +990,14 @@ h2 .ajuda, h3 .ajuda { vertical-align: 2px; }
 .visor-seta { width: 48px; height: 48px; align-self: center; justify-self: center; }
 .visor-seta svg { width: 26px; height: 26px; }
 .visor-fechar:hover, .visor-seta:hover { background: rgba(255, 255, 255, .2); }
-.visor-seta[hidden] { visibility: hidden; display: grid; }
+.visor-seta.sumida { visibility: hidden; }
+.visor-seta.esq { grid-column: 1; grid-row: 2; }
+.visor-corpo { grid-column: 2; grid-row: 2; }
+.visor-seta.dir { grid-column: 3; grid-row: 2; }
 .visor-corpo { position: relative; min-height: 0; display: grid; place-items: center; padding: 0 0 22px; overflow: hidden; }
 .visor-corpo.rola { overflow: auto; place-items: start center; }
 .visor-corpo > .anexo-espera { inset: 30% 35%; border-radius: 12px; opacity: .15; }
-.visor-midia { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); background: #000; }
+.visor-midia { max-width: calc(100vw - 150px); max-height: calc(100vh - 96px); object-fit: contain; border-radius: 6px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); background: #000; }
 img.visor-midia { background: #fff; }
 .visor-pdf { display: grid; gap: 14px; justify-items: center; padding-bottom: 20px; }
 .visor-pdf canvas { width: min(1100px, 100%); height: auto; background: #fff; box-shadow: 0 6px 30px rgba(0, 0, 0, .45); }
@@ -1025,6 +1028,35 @@ img.visor-midia { background: #fff; }
 .visor-zip-fotos img { width: 100%; border-radius: 8px; background: #fff; }
 .visor-zip-lista { background: #fff; border-radius: 8px; padding: 14px 18px; color: #1d2722; font-size: 13px; }
 .visor-zip-lista ul { margin: 8px 0 0; padding-left: 18px; columns: 2; }
+
+/* ---------- v1.4.10: denúncias em aberto ao lado da ação ---------- */
+.acao-layout { display: flex; gap: 18px; align-items: flex-start; justify-content: center; }
+.acao-layout > .ficha-acao { margin: 0; min-width: 0; flex: 0 1 1100px; }
+.acao-lado { flex: 0 0 340px; position: sticky; top: 12px; max-height: calc(100vh - 110px); display: flex; flex-direction: column; }
+.acao-lado .acao-sugestoes { margin-top: 0; min-height: 0; display: flex; flex-direction: column; background: var(--superficie); border-style: solid; border-color: var(--borda); box-shadow: var(--sombra); padding: 12px; }
+.acao-lado .sug-lista { overflow: auto; min-height: 0; display: grid; gap: 6px; margin-top: 8px; padding-right: 2px; }
+.acao-lado .acao-den.sugerida { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "prot chip botao" "nome nome botao"; gap: 4px 8px; align-items: center; }
+.acao-lado .acao-den.sugerida .prot { grid-area: prot; min-width: 0; }
+.acao-lado .acao-den.sugerida .chip { grid-area: chip; justify-self: start; }
+.acao-lado .acao-den.sugerida .nome { grid-area: nome; font-size: 13px; }
+.acao-lado .acao-den.sugerida .btn { grid-area: botao; }
+.acao-sugestoes .sug-lista { display: grid; gap: 6px; }
+
+/* ---------- v1.4.10: links nos anexos ---------- */
+.anexo-novos { display: grid; grid-template-rows: 1fr 1fr; gap: 8px; min-height: 172px; }
+.anexo-novos .anexo-novo { min-height: 0; padding: 8px; gap: 2px; }
+.anexo-novos .anexo-novo .icone { width: 20px; height: 20px; }
+.anexo-novos .anexo-novo b { font-size: 13px; }
+.anexo-novos .anexo-novo span { font-size: 11px; }
+.anexo-novo.carregando { opacity: .7; cursor: progress; }
+.visor-link { width: min(720px, 100%); max-height: 100%; overflow: auto; background: #fff; border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+.visor-link > img { display: block; width: 100%; max-height: 52vh; object-fit: cover; background: #eef1f5; }
+.visor-link-texto { display: grid; gap: 8px; padding: 18px 22px 22px; color: #1d2722; justify-items: start; }
+.visor-link-texto b { font-size: 17px; }
+.visor-link-texto .vl-titulo { font-size: 15px; font-weight: 600; color: #34413b; }
+.visor-link-texto p { margin: 0; font-size: 14px; color: var(--texto-2); line-height: 1.5; }
+.visor-link-texto .vl-url { font-size: 13px; color: var(--marca); word-break: break-all; }
+.visor-link-texto .btn { margin-top: 6px; }
 
 /* ---------- menos movimento (acessibilidade do Windows) ---------- */
 @media (prefers-reduced-motion: reduce) {

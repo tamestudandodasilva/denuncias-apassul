@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('api', {
   // anexos (ações e denúncias)
   anexar: chamar('anexar'),
   anexarDados: chamar('anexarDados'),
+  anexarLink: chamar('anexarLink'),
   abrirAnexo: chamar('abrirAnexo'),
   lerAnexo: chamar('lerAnexo'),
   textoDoAnexo: chamar('textoDoAnexo'),
