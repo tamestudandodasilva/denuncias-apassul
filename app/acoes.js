@@ -389,6 +389,7 @@ function telaAcao(p, param) {
   };
 
   // ---- linha do tempo (etapas) ----
+  let etapaDestacada = null; // a clicada; sem clique, a mais recente
   const ordenarEtapas = () => a.etapas.sort((x, y) => (x.data || '9999').localeCompare(y.data || '9999'));
   const desenharEtapas = () => {
     ordenarEtapas();
@@ -397,7 +398,7 @@ function telaAcao(p, param) {
     $('#ac-etapas').innerHTML = a.etapas.length ? `<ol class="linha-tempo">${a.etapas.map((e, i) => {
       const ds = e.denuncias.map((id) => denuncias.find((d) => d.id === id)).filter(Boolean);
       const todas = total && ds.length === total;
-      return `<li style="--i:${Math.min(i, 12)}">
+      return `<li style="--i:${Math.min(i, 12)}" data-etapa="${esc(e.id)}">
         <span class="lt-ponto"></span>
         <div class="lt-cabeca"><time>${e.data ? dataBR(e.data) : 'sem data'}</time>${e.quem ? `<span class="marcador destaque">${esc(e.quem)}</span>` : ''}
           <span class="lt-botoes"><button type="button" class="btn pequeno" data-editar-etapa="${esc(e.id)}">Editar</button><button type="button" class="btn pequeno perigo" data-tirar-etapa="${esc(e.id)}" title="Apagar etapa">×</button></span></div>
@@ -408,6 +409,7 @@ function telaAcao(p, param) {
     }).join('')}</ol>` : '<div class="vazio pequeno">Nenhuma etapa ainda.</div>';
     resumo();
     ligarTirinhas($('#ac-etapas'));
+    ligarDestaqueEtapas($('#ac-etapas .linha-tempo'), etapaDestacada, (id) => { etapaDestacada = id; });
     $$('[data-editar-etapa]', $('#ac-etapas')).forEach((b) => b.addEventListener('click', () => editarEtapa(a.etapas.find((x) => x.id === b.dataset.editarEtapa))));
     $$('[data-tirar-etapa]', $('#ac-etapas')).forEach((b) => b.addEventListener('click', async () => {
       const e = a.etapas.find((x) => x.id === b.dataset.tirarEtapa);
@@ -727,6 +729,9 @@ function ligarAbasLinhaTempo() {
     $$('.aba-lt', caixa).forEach((b) => b.classList.toggle('ativa', b.dataset.aba === aba));
     secao.classList.toggle('lt-filtrada', aba !== 'todas');
     $$('.linha-tempo > li', secao).forEach((li) => { li.hidden = aba !== 'todas' && li.dataset.grupo !== aba; });
+    // a destacada sumiu com o filtro: destaca a mais recente da aba
+    const ol = $('.linha-tempo', secao);
+    if (ol && !$('li.lt-ativa:not([hidden])', ol)) destacarEtapa(ol, null);
   };
   $$('.aba-lt', caixa).forEach((b) => b.addEventListener('click', (e) => {
     if (e.target.closest('.aba-abrir')) return; // "abrir" vai para a ação
@@ -771,6 +776,24 @@ function ligarAbasFicha() {
   }));
 }
 
+// Destaque na linha do tempo: a etapa mais recente (a última visível); clicar em outra
+// etapa passa o destaque para ela (só enquanto a tela está aberta)
+function destacarEtapa(ol, id) {
+  const itens = $$(':scope > li', ol);
+  const alvo = (id && itens.find((li) => li.dataset.etapa === id && !li.hidden)) || itens.filter((li) => !li.hidden).pop();
+  itens.forEach((li) => li.classList.toggle('lt-ativa', li === alvo));
+}
+function ligarDestaqueEtapas(ol, id = null, aoMudar = () => {}) {
+  if (!ol) return;
+  destacarEtapa(ol, id);
+  ol.addEventListener('click', (ev) => {
+    const li = ev.target.closest('li[data-etapa]');
+    if (!li || li.classList.contains('lt-ativa') || ev.target.closest('button, a, [data-acao]')) return;
+    destacarEtapa(ol, li.dataset.etapa);
+    aoMudar(li.dataset.etapa);
+  });
+}
+
 // Linha do tempo da denúncia: as etapas de todas as ações em que ela foi marcada
 function secaoLinhaTempoDenuncia(d) {
   if (!d.id) return '';
@@ -778,7 +801,7 @@ function secaoLinhaTempoDenuncia(d) {
   if (!lista.length) return '';
   const itens = lista.flatMap((a) => (a.etapas || []).filter((e) => (e.denuncias || []).includes(d.id)).map((e) => ({ a, e, data: e.data })))
     .sort((x, y) => (x.data || '9999').localeCompare(y.data || '9999'));
-  const item = (x, i) => `<li style="--i:${Math.min(i, 12)}" data-grupo="${esc(x.a.id)}">
+  const item = (x, i) => `<li style="--i:${Math.min(i, 12)}" data-grupo="${esc(x.a.id)}" data-etapa="${esc(x.e.id)}">
         <span class="lt-ponto"></span>
         <div class="lt-cabeca"><time>${x.e.data ? dataBR(x.e.data) : 'sem data'}</time><span class="marcador lt-qual-acao" data-acao="${esc(x.a.id)}" title="${esc(x.a.titulo)}" style="cursor:pointer">Ação ${esc(x.a.codigo)}</span>${x.e.quem ? `<span class="marcador destaque">${esc(x.e.quem)}</span>` : ''}</div>
         <div class="lt-texto">${esc(x.e.descricao)}</div>
@@ -793,6 +816,7 @@ function secaoLinhaTempoDenuncia(d) {
 function ligarCartaoAcoes(d) {
   $$('[data-acao]').forEach((el) => el.addEventListener('click', () => ir('acao', el.dataset.acao)));
   ligarTirinhas(document);
+  ligarDestaqueEtapas($('.lateral-ficha .linha-tempo, #form-ficha .linha-tempo'));
   ligarAbasLinhaTempo();
   const b = $('#btn-nova-acao-den');
   if (b) b.onclick = () => ir('acao', { denuncias: [d.id] });

@@ -817,7 +817,15 @@ h3 small a { color: var(--marca); font-weight: 600; }
 .linha-tempo li { position: relative; padding: 8px 10px 10px 14px; margin-bottom: 6px; border-radius: 10px; transition: background-color var(--rapido); animation: lt-entra .3s var(--suave) both; animation-delay: calc(var(--i, 0) * 30ms); }
 .linha-tempo li:hover { background: #f4f8f6; }
 .linha-tempo .lt-ponto { position: absolute; left: -18px; top: 13px; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--marca); box-shadow: 0 0 0 3px #fff; }
-.linha-tempo li:last-child .lt-ponto { background: var(--marca); }
+/* etapa em destaque: a mais recente, ou a clicada */
+.linha-tempo li[data-etapa] { cursor: pointer; }
+.linha-tempo li.lt-ativa { cursor: default; background: #eef7f2; box-shadow: inset 3px 0 0 var(--marca); padding-top: 10px; padding-bottom: 12px; }
+.linha-tempo li.lt-ativa:hover { background: #eef7f2; }
+.linha-tempo li.lt-ativa .lt-cabeca time { font-size: 16px; }
+.linha-tempo li.lt-ativa .lt-texto { font-size: 15px; color: var(--texto, #1d2a24); }
+.linha-tempo li.lt-ativa .lt-ponto { background: var(--marca); animation: lt-pulsa 2.2s ease-out infinite; }
+@keyframes lt-pulsa { 0% { box-shadow: 0 0 0 3px #fff, 0 0 0 3px rgba(31, 107, 79, .45); } 70%, 100% { box-shadow: 0 0 0 3px #fff, 0 0 0 11px rgba(31, 107, 79, 0); } }
+@media (prefers-reduced-motion: reduce) { .linha-tempo li.lt-ativa .lt-ponto { animation: none; } }
 .lt-cabeca { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lt-cabeca time { font-weight: 700; color: var(--marca-escura); font-variant-numeric: tabular-nums; }
 .lt-botoes { margin-left: auto; display: flex; gap: 4px; opacity: 0; transition: opacity var(--rapido); }
