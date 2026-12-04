@@ -817,18 +817,15 @@ h3 small a { color: var(--marca); font-weight: 600; }
 .linha-tempo li { position: relative; padding: 8px 10px 10px 14px; margin-bottom: 6px; border-radius: 10px; transition: background-color var(--rapido); animation: lt-entra .3s var(--suave) both; animation-delay: calc(var(--i, 0) * 30ms); }
 .linha-tempo li:hover { background: #f4f8f6; }
 .linha-tempo .lt-ponto { position: absolute; left: -18px; top: 13px; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--marca); box-shadow: 0 0 0 3px #fff; }
-/* etapa em destaque: a mais recente, ou a clicada. Ela "salta" (como no hover);
-   as outras ficam menores e mais claras até passar o mouse */
-.linha-tempo li[data-etapa] { cursor: pointer; transform-origin: 0 50%; transition: transform .25s var(--suave), opacity .25s, background-color .25s, box-shadow .25s; }
-.linha-tempo:has(> li.lt-ativa) > li[data-etapa]:not(.lt-ativa) { opacity: .55; transform: scale(.94); }
-.linha-tempo:has(> li.lt-ativa) > li[data-etapa]:not(.lt-ativa):hover { opacity: 1; transform: none; }
-.linha-tempo li.lt-ativa { cursor: default; background: #fff; margin: 10px 0 14px; padding-top: 12px; padding-bottom: 14px; transform: scale(1.02) translateY(-2px); box-shadow: inset 3px 0 0 var(--marca), 0 8px 24px rgba(23, 35, 30, .13), 0 2px 6px rgba(23, 35, 30, .08); }
-.linha-tempo li.lt-ativa:hover { background: #fff; }
-.linha-tempo li.lt-ativa .lt-cabeca time { font-size: 16px; }
-.linha-tempo li.lt-ativa .lt-texto { font-size: 15px; color: var(--texto); }
-.linha-tempo li.lt-ativa .lt-ponto { background: var(--marca); animation: lt-pulsa 2.2s ease-out infinite; }
-@keyframes lt-pulsa { 0% { box-shadow: 0 0 0 3px #fff, 0 0 0 3px rgba(31, 107, 79, .45); } 70%, 100% { box-shadow: 0 0 0 3px #fff, 0 0 0 11px rgba(31, 107, 79, 0); } }
-@media (prefers-reduced-motion: reduce) { .linha-tempo li.lt-ativa .lt-ponto { animation: none; } .linha-tempo li[data-etapa] { transition: none; } }
+.linha-tempo li:last-child .lt-ponto { background: var(--marca); }
+/* etapa em destaque (a mais recente, ou a clicada): só o tamanho muda — ela grande,
+   as outras pequenas. Sem cor, fundo ou sombra. O ponto fica fora do zoom (alinhado à linha). */
+.linha-tempo li[data-etapa] { cursor: pointer; }
+.linha-tempo li.lt-ativa { cursor: default; }
+.linha-tempo:has(> li.lt-ativa) > li:not(.lt-ativa) > :not(.lt-ponto) { zoom: .75; }
+.linha-tempo:has(> li.lt-ativa) > li:not(.lt-ativa) .lt-ponto { top: 10px; }
+.linha-tempo > li.lt-ativa > :not(.lt-ponto) { zoom: 1.12; }
+.linha-tempo > li.lt-ativa .lt-ponto { top: 15px; }
 .lt-cabeca { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lt-cabeca time { font-weight: 700; color: var(--marca-escura); font-variant-numeric: tabular-nums; }
 .lt-botoes { margin-left: auto; display: flex; gap: 4px; opacity: 0; transition: opacity var(--rapido); }
