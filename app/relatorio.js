@@ -38,11 +38,17 @@ const Relatorio = (() => {
     .prot { font-weight: 700; color: #154d39; white-space: nowrap; }
     .fraco { color: #6b7a73; }
     .nota { font-size: 8.5pt; color: #56665f; }
-    ol.tempo { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid #cfe0d7; }
-    ol.tempo li { position: relative; padding: 0 0 8px 10px; break-inside: avoid; }
-    ol.tempo li::before { content: ''; position: absolute; left: -20px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: #fff; border: 2px solid #1f6b4f; }
+    ol.tempo { list-style: none; margin: 2px 0 0 7px; padding: 0; border-left: 2px solid #cfe0d7; }
+    ol.tempo li { position: relative; padding: 0 0 10px 16px; break-inside: avoid; }
+    ol.tempo li:last-child { padding-bottom: 2px; }
+    ol.tempo li::before { content: ''; position: absolute; left: -7px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2.5px solid #1f6b4f; }
+    ol.tempo .par { display: block; margin-top: 5px; }
     ol.tempo time { font-weight: 700; color: #154d39; margin-right: 6px; }
     .texto { white-space: pre-wrap; }
+    .et-minis { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+    .et-mini { width: 84px; height: 63px; border: 1px solid #dfe6e2; border-radius: 6px; overflow: hidden; display: grid; place-items: center; background: #eef1f5; color: #56665f; font-size: 7.5pt; font-weight: 700; text-decoration: none; }
+    .et-mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .et-mini img.alta { object-position: top; }
     .anexos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
     a.anexo { display: block; color: inherit; text-decoration: none; }
     a.anexo .nome span { color: #1f6b4f; text-decoration: underline; }
@@ -69,15 +75,32 @@ const Relatorio = (() => {
       }).join('')}</tbody></table>`;
   }
 
-  function linhaDoTempo(a) {
+  // Linhas em branco viram um espaço pequeno entre parágrafos (não uma linha inteira vazia)
+  const paragrafos = (t) => String(t || '').trim().split(/\n\s*\n/).map((p, i) => (i ? `<span class="par texto">${esc(p.trim())}</span>` : `<span class="texto">${esc(p.trim())}</span>`)).join('');
+
+  // Destino do clique numa miniatura: link do anexo, ou o arquivo guardado dentro do PDF
+  const destino = (x, incluidos) => (x.tipo === 'link' ? (/^https?:\/\//i.test(x.url || '') ? x.url : '') : incluidos.has(x.id) ? `https://anexo.invalid/${x.id}` : '');
+
+  function linhaDoTempo(a, minis, incluidos) {
     const es = a.etapas || [];
     if (!es.length) return '<p class="fraco">Nenhuma etapa registrada.</p>';
     return `<ol class="tempo">${es.map((e) => {
       const ds = (e.denuncias || []).map((id) => denuncias.find((d) => d.id === id)).filter(Boolean);
       const todas = ds.length && ds.length === (a.denuncias || []).length;
-      return `<li><time>${esc(dataBR(e.data) || 'sem data')}</time>${e.quem ? `<b>${esc(e.quem)}</b> · ` : ''}<span class="texto">${esc(e.descricao)}</span>
-        ${ds.length ? `<div class="nota">${todas ? 'Todas as denúncias da ação' : 'Denúncias: ' + ds.map((d) => esc(d.protocolo)).join(', ')}</div>` : ''}</li>`;
+      return `<li><time>${esc(dataBR(e.data) || 'sem data')}</time>${e.quem ? `<b>${esc(e.quem)}</b> · ` : ''}${paragrafos(e.descricao)}
+        ${ds.length ? `<div class="nota">${todas ? 'Todas as denúncias da ação' : 'Denúncias: ' + ds.map((d) => esc(d.protocolo)).join(', ')}</div>` : ''}${miniaturasEtapa(a, e, minis, incluidos)}</li>`;
     }).join('')}</ol>`;
+  }
+
+  function miniaturasEtapa(a, e, minis, incluidos) {
+    const xs = (a.anexos || []).filter((x) => x.etapa === e.id);
+    if (!xs.length) return '';
+    return `<div class="et-minis">${xs.map((x) => {
+      const url = destino(x, incluidos);
+      const tag = url ? `a href="${esc(url)}"` : 'div';
+      const m = minis[x.id];
+      return `<${tag} class="et-mini" title="${esc(x.nome)}">${m ? `<img src="${m.img}" alt=""${m.alta ? ' class="alta"' : ''}>` : `<span>${esc(x.tipo === 'link' ? 'LINK' : (x.tipo || '?').toUpperCase())}</span>`}</${tag.split(' ')[0]}>`;
+    }).join('')}</div>`;
   }
 
   function resultado(a) {
@@ -101,7 +124,8 @@ const Relatorio = (() => {
     return `<h2>Anexos (${lista.length})</h2>${algum ? '<p class="nota dica-anexos">Os arquivos estão guardados dentro deste PDF: clique na miniatura para abrir (no Adobe Acrobat Reader ou no Foxit). Também aparecem no painel de anexos do leitor (ícone de clipe).</p>' : ''}<div class="anexos">${lista.map((x) => {
       const m = minis[x.id];
       const fora = x.tipo !== 'link' && !incluidos.has(x.id);
-      const sub = x.tipo === 'link' ? x.url : `${tamanho(x.tamanho)} · ${new Date(x.quando).toLocaleDateString('pt-BR')}${fora ? ' · não incluído no PDF' : ''}`;
+      const et = x.etapa && (a.etapas || []).find((y) => y.id === x.etapa);
+      const sub = (et ? `Etapa ${et.data ? dataBR(et.data) : 'sem data'} · ` : '') + (x.tipo === 'link' ? x.url : `${tamanho(x.tamanho)} · ${new Date(x.quando).toLocaleDateString('pt-BR')}${fora ? ' · não incluído no PDF' : ''}`);
       // link: o cartão inteiro é clicável; arquivo: abre o que está dentro do PDF
       const tag = x.tipo === 'link' ? (/^https?:\/\//i.test(x.url || '') ? `a href="${esc(x.url)}"` : 'div')
         : incluidos.has(x.id) ? `a href="https://anexo.invalid/${esc(x.id)}"` : 'div';
@@ -179,7 +203,7 @@ const Relatorio = (() => {
       </div>
       <dl class="ficha">${linhas.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
       <h2>Denúncias (${ds.length})</h2>${linhasDenuncias(a)}
-      <h2>Linha do tempo</h2>${linhaDoTempo(a)}
+      <h2>Linha do tempo</h2>${linhaDoTempo(a, minis, incluidos)}
       <h2>Resultado</h2>${resultado(a)}
       ${a.observacoes ? `<h2>Observações</h2><p class="texto">${esc(a.observacoes)}</p>` : ''}
       ${anexos(a, minis, incluidos)}

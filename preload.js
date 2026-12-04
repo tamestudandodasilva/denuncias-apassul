@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('api', {
   abrirPasta: chamar('abrirPasta'),
   abrirLink: chamar('abrirLink'),
   gerarPdf: chamar('gerarPdf'),
+  escolherArquivos: chamar('escolherArquivos'),
   // atualização do programa
   verificarAtualizacao: chamar('verificarAtualizacao'),
   atualizarAgora: chamar('atualizarAgora'),

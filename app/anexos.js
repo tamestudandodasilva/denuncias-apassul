@@ -400,6 +400,11 @@ const Anexos = (() => {
     return g;
   }
   const temArquivos = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  // anexo registrado junto com uma etapa da linha do tempo
+  const rotuloEtapa = (dono, x) => {
+    const e = x.etapa && (dono.etapas || []).find((y) => y.id === x.etapa);
+    return e ? `<em class="anexo-etapa">Etapa ${e.data ? esc(e.data.split('-').reverse().join('/')) : 'sem data'}</em> · ` : '';
+  };
 
   function desenhar(g) {
     const lista = g.dono.anexos || [];
@@ -412,7 +417,7 @@ const Anexos = (() => {
           ${gr === 'video' ? `<span class="anexo-play">${ICONES.play}</span>` : ''}
           ${m && m.info ? `<span class="anexo-selo">${esc(m.info)}</span>` : ''}
         </button>
-        <div class="anexo-rodape"><b title="${esc(gr === 'link' ? x.url : x.nome)}">${esc(x.nome)}</b><span>${gr === 'link' ? esc(x.site) : tamanho(x.tamanho)} · ${new Date(x.quando).toLocaleDateString('pt-BR')}${x.por ? ' · ' + esc(x.por) : ''}</span></div>
+        <div class="anexo-rodape"><b title="${esc(gr === 'link' ? x.url : x.nome)}">${esc(x.nome)}</b><span>${rotuloEtapa(g.dono, x)}${gr === 'link' ? esc(x.site) : tamanho(x.tamanho)} · ${new Date(x.quando).toLocaleDateString('pt-BR')}${x.por ? ' · ' + esc(x.por) : ''}</span></div>
         <button type="button" class="anexo-tirar" data-tirar="${esc(x.id)}" title="Remover anexo">${ICONES.fechar}</button>
       </div>`;
     }).join('')}
@@ -454,6 +459,7 @@ const Anexos = (() => {
         const m = await fazerMiniatura(g.dono, x);
         g.minis[x.id] = m;
         chamar('salvarMiniatura', g.dono.tipo, g.dono.id, x.id, m).catch((err) => console.warn(err));
+        document.dispatchEvent(new CustomEvent('anexo-miniatura', { detail: { id: x.id, img: m.img } }));
         const card = $(`.anexo-card[data-id="${x.id}"] .anexo-mini`, g.caixa);
         if (card) {
           card.classList.remove('fazendo');
@@ -729,5 +735,8 @@ const Anexos = (() => {
     }).join('')}${parcial ? '<p class="fraco">Começo da conversa. Para ver tudo, abra no Windows.</p>' : ''}</div>`;
   }
 
-  return { montar };
+  // Abre o visualizador para uma lista qualquer (ex.: os anexos de uma etapa)
+  function abrir(dono, minis, anexoId) { ver({ dono, minis: minis || {} }, anexoId); }
+
+  return { montar, abrir, grupo, tamanho, LIMITE };
 })();

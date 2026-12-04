@@ -246,6 +246,7 @@ function dialogo({ titulo, html, botoes = [{ rotulo: 'OK', valor: true, classe: 
     const tecla = (e) => {
       if (e.target.closest && e.target.closest('.lista-sel')) return; // teclas da lista de escolha aberta
       if (e.target.classList && e.target.classList.contains('lista-aberta')) return;
+      if (e.target.closest && e.target.closest('[data-enter-proprio]')) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fechar(null); }
       if (e.key === 'Enter' && temCampos && /^(INPUT|SELECT)$/.test(e.target.tagName) && !['checkbox', 'radio'].includes(e.target.type)) {
         e.preventDefault(); e.stopPropagation(); fechar(botoes[botoes.length - 1].valor);
@@ -1076,6 +1077,18 @@ function conferirDocumento(valor, tipo) {
   return { valor: v, aviso: '' };
 }
 
+// Ficha já salva: os campos ficam com cara de informação registrada (estilo .salva).
+// Marca os campos vazios para mostrarem um traço, e acompanha as mudanças.
+function fichaSobria(raiz) {
+  raiz.classList.add('salva');
+  const marcar = (el) => { if (el.matches('.campo input, .campo select, .campo textarea') && !el.closest('.mun-caixa') && !el.classList.contains('situacao-sel')) el.classList.toggle('vazio', !String(el.value || '').trim()); };
+  const tudo = () => $$('.campo input, .campo select, .campo textarea', raiz).forEach(marcar);
+  raiz.addEventListener('input', (e) => marcar(e.target));
+  raiz.addEventListener('change', (e) => marcar(e.target));
+  new MutationObserver(tudo).observe(raiz, { childList: true, subtree: true });
+  tudo();
+}
+
 function telaFicha(p, existente) {
   const nova = !existente;
   const d = nova ? M.novaDenuncia() : JSON.parse(JSON.stringify(existente));
@@ -1184,6 +1197,7 @@ function telaFicha(p, existente) {
   }
 
   const form = $('#form-ficha');
+  if (!nova) fichaSobria(form);
   const marcarSujo = () => {
     ficha.sujo = true;
     const e = $('#estado-salvo');

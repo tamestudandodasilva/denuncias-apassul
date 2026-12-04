@@ -244,6 +244,7 @@ function telaAcao(p, param) {
     </div>
   </div>`;
 
+  if (!nova) fichaSobria($('#form-acao'));
   const marcarSujo = () => {
     fichaAcao.sujo = true;
     const e = $('#ac-estado');
@@ -405,10 +406,12 @@ function telaAcao(p, param) {
         <div class="lt-cabeca"><time>${e.data ? dataBR(e.data) : 'sem data'}</time>${e.quem ? `<span class="marcador destaque">${esc(e.quem)}</span>` : ''}
           <span class="lt-botoes"><button type="button" class="btn pequeno" data-editar-etapa="${esc(e.id)}">Editar</button><button type="button" class="btn pequeno perigo" data-tirar-etapa="${esc(e.id)}" title="Apagar etapa">×</button></span></div>
         <div class="lt-texto">${esc(e.descricao)}</div>
+        ${tirinhaEtapa(a, e)}
         <div class="lt-dens">${todas ? `<span class="fraco">Todas as ${total} denúncias da ação</span>` : ds.length ? ds.map((d) => `<span class="marcador" title="${esc(nomeDe(d))}">${esc(d.protocolo)}</span>`).join(' ') : '<span class="fraco">Nenhuma denúncia marcada</span>'}</div>
       </li>`;
     }).join('')}</ol>` : '<div class="vazio pequeno">Nenhuma etapa ainda.</div>';
     resumo();
+    ligarTirinhas($('#ac-etapas'));
     $$('[data-editar-etapa]', $('#ac-etapas')).forEach((b) => b.addEventListener('click', () => editarEtapa(a.etapas.find((x) => x.id === b.dataset.editarEtapa))));
     $$('[data-tirar-etapa]', $('#ac-etapas')).forEach((b) => b.addEventListener('click', async () => {
       const e = a.etapas.find((x) => x.id === b.dataset.tirarEtapa);
@@ -422,7 +425,10 @@ function telaAcao(p, param) {
     const e = etapa || { id: 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), data: hojeISO(), descricao: '', quem: '', denuncias: a.denuncias.slice() };
     const quem = [...new Set([...quemDe(a), ...ativosDe('orgaos'), ...ativosDe('parceiros'), ...(e.quem ? [e.quem] : [])])];
     const ds = denunciasDaAcao(a);
-    const r = await dialogo({
+    const jaAnexados = nova ? [] : (a.anexos || []).filter((x) => x.etapa === e.id);
+    const pend = []; // arquivos e links escolhidos; só são gravados ao registrar a etapa
+    const linkOk = (u) => /^(https?:\/\/)?[^\s/]+\.[^\s]{2,}/i.test(u);
+    const prom = dialogo({
       titulo: nova ? 'Registrar etapa' : 'Editar etapa',
       largura: 620,
       html: `<div class="grade g3">
@@ -432,10 +438,82 @@ function telaAcao(p, param) {
         </div>
         <div class="campo" style="margin-top:12px"><span>Denúncias que fizeram parte desta etapa</span>
           ${ds.length ? `<div class="etapa-dens">${ds.map((d) => `<label><input type="checkbox" name="den:${esc(d.id)}" ${e.denuncias.includes(d.id) ? 'checked' : ''}><b>${esc(d.protocolo)}</b> ${esc(nomeDe(d))}</label>`).join('')}</div>` : '<div class="fraco">A ação ainda não tem denúncias. A etapa fica só na ação.</div>'}
+        </div>
+        <div class="campo" style="margin-top:12px"><span>Anexos desta etapa</span>
+          ${!a.id ? '<div class="fraco">Disponível depois de salvar a ação.</div>' : `<div class="etapa-anexos" id="et-anexos" hidden></div>
+          <div class="etapa-anexos-botoes"><button type="button" class="btn pequeno" id="et-arq">${ICONE.mais}Anexar arquivo</button>
+            <input class="entrada" id="et-link" name="link" data-enter-proprio placeholder="Colar um link (e-mail, site…) e Enter" autocomplete="off"></div>
+          <span class="dica">Também dá para arrastar arquivos para esta janela ou colar um print (Ctrl+V).</span>`}
         </div>`,
       botoes: [{ rotulo: 'Cancelar', valor: false }, { rotulo: nova ? 'Registrar' : 'Guardar', valor: true, classe: 'primario' }],
-      validar: (c) => (!String(c.descricao || '').trim() ? 'Escreva o que foi feito nesta etapa.' : ''),
+      validar: (c) => (!String(c.descricao || '').trim() ? 'Escreva o que foi feito nesta etapa.'
+        : String(c.link || '').trim() && !linkOk(String(c.link).trim()) ? 'O link no campo de anexos não parece válido (ex.: https://…).' : ''),
     });
+    const caixaEt = $('#et-anexos');
+    let soltarColar = () => {};
+    if (caixaEt) {
+      const desenharPend = () => {
+        caixaEt.innerHTML = [
+          ...jaAnexados.map((x) => `<span class="et-anexo ja" title="Já anexado"><b>${esc(x.nome)}</b></span>`),
+          ...pend.map((p, i) => `<span class="et-anexo">${p.img ? `<img src="${p.img}" alt="">` : ''}<b>${esc(p.nome || p.url)}</b><button type="button" data-tirar-pend="${i}" title="Tirar">×</button></span>`),
+        ].join('');
+        caixaEt.hidden = !jaAnexados.length && !pend.length;
+        $$('[data-tirar-pend]', caixaEt).forEach((b) => b.addEventListener('click', () => {
+          const p = pend.splice(+b.dataset.tirarPend, 1)[0];
+          if (p.img) URL.revokeObjectURL(p.img);
+          desenharPend();
+        }));
+      };
+      const ehImagem = (nome) => /\.(png|jpe?g|gif|webp|bmp)$/i.test(nome);
+      const juntar = async (arquivos) => {
+        for (const f of arquivos) {
+          if (f.size > Anexos.LIMITE) { avisar(`Não anexado (passa de 50 MB): ${f.name}`, true); continue; }
+          let nome = f.name || 'print';
+          if (/^image\.(png|jpe?g|gif|webp)$/i.test(nome)) {
+            const h = new Date(); const z = (n) => String(n).padStart(2, '0');
+            nome = `Print ${z(h.getDate())}-${z(h.getMonth() + 1)}-${h.getFullYear()} ${z(h.getHours())}h${z(h.getMinutes())}m${z(h.getSeconds())}.${nome.split('.').pop().toLowerCase()}`;
+          }
+          pend.push({ nome, bytes: new Uint8Array(await f.arrayBuffer()), img: ehImagem(nome) ? URL.createObjectURL(f) : '' });
+        }
+        desenharPend();
+      };
+      $('#et-arq').addEventListener('click', async (ev) => {
+        const b = ev.currentTarget;
+        b.disabled = true;
+        try {
+          const r = await chamar('escolherArquivos');
+          if (r.grandes.length) avisar(`Não anexado (passa de 50 MB): ${r.grandes.join(', ')}`, true);
+          for (const x of r.arquivos) pend.push({ nome: x.nome, bytes: x.bytes, img: ehImagem(x.nome) ? URL.createObjectURL(new Blob([x.bytes])) : '' });
+          desenharPend();
+        } catch (err) { avisar(err.message, true); } finally { b.disabled = false; }
+      });
+      const link = $('#et-link');
+      link.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'Enter') return;
+        ev.preventDefault();
+        const u = link.value.trim();
+        if (!u) return;
+        if (!linkOk(u)) { avisar('Cole um link válido (ex.: https://…).', true); return; }
+        pend.push({ url: u }); link.value = '';
+        desenharPend();
+      });
+      const janelaEt = caixaEt.closest('.dialogo');
+      janelaEt.addEventListener('dragover', (ev) => { ev.preventDefault(); janelaEt.classList.add('arrastando'); });
+      janelaEt.addEventListener('dragleave', (ev) => { if (!janelaEt.contains(ev.relatedTarget)) janelaEt.classList.remove('arrastando'); });
+      janelaEt.addEventListener('drop', (ev) => { ev.preventDefault(); janelaEt.classList.remove('arrastando'); juntar([...ev.dataTransfer.files]); });
+      const colar = (ev) => {
+        const arquivos = [...(ev.clipboardData?.files || [])];
+        if (!arquivos.length) return;
+        ev.preventDefault();
+        juntar(arquivos);
+      };
+      document.addEventListener('paste', colar);
+      soltarColar = () => document.removeEventListener('paste', colar);
+      desenharPend();
+    }
+    const r = await prom;
+    soltarColar();
+    pend.forEach((p) => p.img && URL.revokeObjectURL(p.img));
     if (!r.valor || !fichaAcao) return;
     e.data = r.campos.data || '';
     e.quem = r.campos.quem || '';
@@ -443,6 +521,26 @@ function telaAcao(p, param) {
     e.denuncias = ds.filter((d) => r.campos['den:' + d.id]).map((d) => d.id);
     if (nova) a.etapas.push(e);
     marcarSujo(); desenharEtapas();
+    // anexos da etapa: gravados na hora (como os outros anexos); a etapa vai junto ao salvar a ação
+    const arqs = pend.filter((p) => p.bytes);
+    const links = [...pend.filter((p) => p.url).map((p) => p.url), ...(String(r.campos.link || '').trim() ? [String(r.campos.link).trim()] : [])];
+    if (!a.id || (!arqs.length && !links.length)) return;
+    try {
+      let reg = null;
+      if (arqs.length) {
+        const res = await chamar('anexarDados', 'acao', a.id, arqs.map((p) => ({ nome: p.nome, bytes: p.bytes })), e.id);
+        if (res.grandes?.length) avisar(`Não anexado (passa de 50 MB): ${res.grandes.join(', ')}`, true);
+        reg = res.dono;
+      }
+      for (const u of links) reg = (await chamar('anexarLink', 'acao', a.id, { url: u, etapa: e.id })).dono;
+      if (!fichaAcao || !reg) return;
+      a.anexos = reg.anexos; a.historico = reg.historico;
+      atualizarNaLista(reg);
+      desenharAnexos(); desenharEtapas();
+      const n = arqs.length + links.length;
+      avisar(`${n === 1 ? 'Anexo guardado' : n + ' anexos guardados'} na etapa. Salve a ação para registrar a etapa.`);
+      Vida.som('salvo');
+    } catch (err) { avisar(err.message, true); }
   };
   $('#ac-nova-etapa').onclick = () => editarEtapa(null);
 
@@ -454,11 +552,12 @@ function telaAcao(p, param) {
       caixa.innerHTML = '<div class="vazio pequeno">Disponível depois de salvar a ação.</div>';
       return;
     }
-    Anexos.montar(caixa, { tipo: 'acao', id: a.id, anexos: a.anexos || [], nome: 'ação' }, (reg) => {
+    Anexos.montar(caixa, { tipo: 'acao', id: a.id, anexos: a.anexos || [], get etapas() { return a.etapas; }, nome: 'ação' }, (reg) => {
       a.anexos = reg.anexos; a.historico = reg.historico;
       atualizarNaLista(reg);
       $('#ac-n-anexos').textContent = (a.anexos || []).length || '';
       resumo();
+      desenharEtapas();
     });
   };
   // anexos são gravados na hora: atualiza a cópia da lista sem mexer no que está sendo editado
@@ -566,6 +665,33 @@ function cartaoAcoesDaDenuncia(d) {
     <button class="btn pequeno" type="button" id="btn-nova-acao-den" style="margin-top:8px">${ICONE.mais}Nova ação com esta denúncia</button>
   </div></section>`;
 }
+// Miniaturas dos anexos de uma etapa (linha do tempo da ação e da denúncia)
+function tirinhaEtapa(a, e) {
+  const xs = (a.anexos || []).filter((x) => x.etapa === e.id);
+  if (!xs.length) return '';
+  return `<div class="lt-anexos">${xs.map((x) => `<button type="button" class="lt-anexo" data-tira-acao="${esc(a.id)}" data-tira-etapa="${esc(e.id)}" data-tira-anexo="${esc(x.id)}" title="${esc(x.nome)}"><span>${esc(x.tipo === 'link' ? 'LINK' : (x.tipo || '?').toUpperCase())}</span></button>`).join('')}</div>`;
+}
+const pintarTirinha = (b, img) => { b.innerHTML = `<img src="${esc(img)}" alt="">`; b.classList.add('com-img'); };
+function ligarTirinhas(raiz) {
+  const botoes = $$('[data-tira-anexo]', raiz);
+  for (const id of new Set(botoes.map((b) => b.dataset.tiraAcao))) {
+    chamar('miniaturas', 'acao', id).then((m) => {
+      botoes.filter((b) => b.dataset.tiraAcao === id && m && m[b.dataset.tiraAnexo]).forEach((b) => pintarTirinha(b, m[b.dataset.tiraAnexo].img));
+    }).catch(() => {});
+  }
+  botoes.forEach((b) => b.addEventListener('click', async (ev) => {
+    ev.stopPropagation();
+    const acao = (fichaAcao && fichaAcao.a && fichaAcao.a.id === b.dataset.tiraAcao ? fichaAcao.a : null) || acoes.find((x) => x.id === b.dataset.tiraAcao);
+    if (!acao) return;
+    const lista = (acao.anexos || []).filter((x) => x.etapa === b.dataset.tiraEtapa);
+    let minis = {};
+    try { minis = await chamar('miniaturas', 'acao', acao.id) || {}; } catch { /* sem miniaturas */ }
+    Anexos.abrir({ tipo: 'acao', id: acao.id, anexos: lista, nome: 'ação' }, minis, b.dataset.tiraAnexo);
+  }));
+}
+// miniatura que acabou de ficar pronta (feita pela grade de anexos)
+document.addEventListener('anexo-miniatura', (ev) => $$(`[data-tira-anexo="${ev.detail.id}"]`).forEach((b) => pintarTirinha(b, ev.detail.img)));
+
 // Linha do tempo da denúncia: as etapas de todas as ações em que ela foi marcada
 function secaoLinhaTempoDenuncia(d) {
   if (!d.id) return '';
@@ -579,12 +705,14 @@ function secaoLinhaTempoDenuncia(d) {
         <span class="lt-ponto"></span>
         <div class="lt-cabeca"><time>${e.data ? dataBR(e.data) : 'sem data'}</time><span class="marcador" data-acao="${esc(a.id)}" title="${esc(a.titulo)}" style="cursor:pointer">Ação ${esc(a.codigo)}</span>${e.quem ? `<span class="marcador destaque">${esc(e.quem)}</span>` : ''}</div>
         <div class="lt-texto">${esc(e.descricao)}</div>
+        ${tirinhaEtapa(a, e)}
       </li>`).join('')}</ol>` : '<div class="vazio pequeno">As ações ainda não registraram etapas com esta denúncia.</div>'}
   </div></section>`;
 }
 
 function ligarCartaoAcoes(d) {
   $$('[data-acao]').forEach((el) => el.addEventListener('click', () => ir('acao', el.dataset.acao)));
+  ligarTirinhas(document);
   const b = $('#btn-nova-acao-den');
   if (b) b.onclick = () => ir('acao', { denuncias: [d.id] });
 }

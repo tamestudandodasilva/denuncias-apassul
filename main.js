@@ -730,8 +730,11 @@ function acharAnexo(tipo, id, anexoId) {
 const nomeSeguro = (n) => String(n || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim().slice(0, 200) || 'anexo';
 const extensao = (n) => (path.extname(String(n)).slice(1).toLowerCase().slice(0, 10).replace(/[^a-z0-9]/g, ''));
 
+// Etapa da linha do tempo a que o anexo pertence (id gerado na tela: letras e números)
+const idEtapa = (e) => (typeof e === 'string' && /^[a-z0-9]{2,40}$/i.test(e) ? e : undefined);
+
 // Grava os arquivos e põe na lista do dono; devolve o dono atualizado
-function guardarAnexos(tipo, id, arquivos) {
+function guardarAnexos(tipo, id, arquivos, etapa) {
   const grandes = [];
   const novos = [];
   for (const { nome, ler, tamanho } of arquivos) {
@@ -744,6 +747,7 @@ function guardarAnexos(tipo, id, arquivos) {
       quando: new Date().toISOString(),
       por: quem(),
     };
+    if (idEtapa(etapa)) anexo.etapa = idEtapa(etapa);
     banco.gravarAnexo(anexo.id, ler());
     novos.push(anexo);
   }
@@ -772,14 +776,32 @@ ipcMain.handle('anexar', resposta(async (tipo, id) => {
 }));
 
 // Arquivos arrastados para a tela ou prints colados (Ctrl+V)
-ipcMain.handle('anexarDados', resposta((tipo, id, arquivos) => {
+// Janela "Registrar etapa": escolhe os arquivos, mas só grava depois de registrar a etapa
+ipcMain.handle('escolherArquivos', resposta(async () => {
+  exigirAberto();
+  const r = await dialog.showOpenDialog(janela, {
+    title: 'Escolha os arquivos para anexar',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Todos os arquivos', extensions: ['*'] }],
+  });
+  if (r.canceled) return { arquivos: [], grandes: [] };
+  const arquivos = [];
+  const grandes = [];
+  for (const arq of r.filePaths.slice(0, 100)) {
+    if (fs.statSync(arq).size > LIMITE_ANEXO) grandes.push(path.basename(arq));
+    else arquivos.push({ nome: path.basename(arq), bytes: fs.readFileSync(arq) });
+  }
+  return { arquivos, grandes };
+}));
+
+ipcMain.handle('anexarDados', resposta((tipo, id, arquivos, etapa) => {
   exigirAberto();
   donoDoAnexo(tipo, id);
   const lista = (Array.isArray(arquivos) ? arquivos : []).slice(0, 100).filter((a) => a && a.bytes);
   return guardarAnexos(tipo, id, lista.map((a) => {
     const buf = Buffer.from(a.bytes);
     return { nome: String(a.nome || 'anexo'), tamanho: buf.length, ler: () => buf };
-  }));
+  }), etapa);
 }));
 
 // ---------- Links como anexo ----------
@@ -872,6 +894,7 @@ ipcMain.handle('anexarLink', resposta(async (tipo, id, dados) => {
     quando: new Date().toISOString(),
     por: quem(),
   };
+  if (idEtapa(dados && dados.etapa)) anexo.etapa = idEtapa(dados.etapa);
   if (anexo.imagem) banco.gravarAnexo(anexo.id, previa.imagem);
   const dono = donoDoAnexo(tipo, id);
   dono.anexos = [...(dono.anexos || []), anexo];

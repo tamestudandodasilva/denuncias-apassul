@@ -5,12 +5,14 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.13**.
+- Versão atual: **1.4.14**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
    e para contribuir com sugestões. Exceção: quando eu só aprovo algo que você
-   já propôs ("sim, lance a 1.4.x").
+   já propôs ("sim, lance a 1.4.x"). **"Sempre me faça perguntas"** (pedido
+   reforçado em dez/2026): antes de cada pedido novo, perguntar (com opções
+   e prévia quando for visual), mesmo que pareça simples.
 2. **Não consultar `api.github.com` sem login** em loop: gasta a cota que o
    atualizador do programa usa. Para conferir se uma versão saiu, use o link de
    download do arquivo (`.../releases/download/v1.4.x/...`), ou a ferramenta do
@@ -135,6 +137,24 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   painel de anexos (clipe). Passando de 20 MB com vídeo, pergunta se leva os
   vídeos; os que ficam fora aparecem como "não incluído no PDF". A pessoa
   usa Adobe e Foxit (navegador não abre anexo embutido).
+- 1.4.14: linha do tempo do relatório PDF arrumada (bolinhas saíam cortadas
+  na margem da página; agora centradas na linha) e linhas em branco dentro
+  de uma etapa viram um espaço pequeno entre parágrafos.
+  **Ficha salva com cara de informação registrada** ("formulário sóbrio"):
+  ação e denúncia já salvas ganham a classe `.salva` (`fichaSobria()` em
+  tela.js): campos sem borda, fundo cinza leve, texto em negrito, sem
+  placeholders; campo vazio mostra um traço (classe `.vazio`); nas opções
+  (culturas, órgãos, parceiros) as marcadas ficam fortes e as outras
+  apagadas. Continua tudo editável direto (a pessoa não quis botão Editar).
+  Nova ação/denúncia continua como formulário normal.
+  **Anexos nas etapas da linha do tempo**: na janela "Registrar etapa"
+  (botão, arrastar, Ctrl+V, link com Enter). Os arquivos ficam esperando na
+  janela e só são gravados ao registrar (canal `escolherArquivos` lê sem
+  gravar); gravam na hora como os outros anexos, com `anexo.etapa = id da
+  etapa`; a etapa em si vai ao salvar a ação. Aparecem como miniaturas
+  embaixo da etapa (ação e linha do tempo da denúncia; clique abre o
+  visualizador, `Anexos.abrir`), na seção Anexos com "Etapa dd/mm" e no PDF
+  embaixo da etapa (clicáveis). Etapa apagada: os anexos ficam como gerais.
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no

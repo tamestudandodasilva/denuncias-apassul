@@ -1059,3 +1059,54 @@ details.acao-sugestoes { display: block; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .abertura { display: none; }
 }
+
+/* ---------- v1.4.14: ficha salva com cara de informação registrada ---------- */
+/* Continua tudo editável; só sai a cara de "preencha aqui". Ao clicar, o campo volta ao normal. */
+.salva .campo input, .salva .campo select, .salva .campo textarea, .salva .mun-caixa, .salva .bloco-topo .sel-bloco {
+  background-color: #f1f4f2; border-color: transparent; font-weight: 600; color: var(--texto);
+}
+.salva .mun-caixa input { background: transparent; }
+.salva .campo input:hover, .salva .campo select:hover, .salva .campo textarea:hover, .salva .mun-caixa:hover, .salva .bloco-topo .sel-bloco:hover { border-color: #d3dcd7; }
+.salva .campo input:focus, .salva .campo select:focus, .salva .campo textarea:focus, .salva .mun-caixa:focus-within, .salva .bloco-topo .sel-bloco:focus {
+  background-color: #fff; font-weight: 400;
+}
+/* sem dicas de preenchimento; campo vazio mostra um traço */
+.salva input:not(:focus)::placeholder, .salva textarea:not(:focus)::placeholder { color: transparent; }
+.salva .campo .vazio:not(:focus) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='2'%3E%3Crect width='12' height='2' rx='1' fill='%23a3b0aa'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: 11px 18px;
+}
+.salva .campo input[type=date].vazio:not(:focus)::-webkit-datetime-edit { color: transparent; }
+.salva .campo select.vazio:not(:focus) { color: transparent; }
+.salva .campo input[type=date]:not(:hover):not(:focus)::-webkit-calendar-picker-indicator { opacity: 0; }
+.salva .campo textarea:not(:focus) { resize: none; }
+/* opções (culturas, órgãos, parceiros): as escolhidas fortes, as outras bem apagadas */
+.salva .alternavel label:not(:has(input:checked)) { border-color: transparent; background: transparent; color: #9aa8a1; }
+.salva .alternavel label:not(:has(input:checked)):hover { color: var(--texto-2); border-color: var(--borda-forte); }
+.salva .alternavel label:has(input:checked) { background: var(--marca); border-color: var(--marca); color: #fff; box-shadow: none; }
+.salva .mun-caixa:not(:hover):not(:focus-within) .chip-mun button { opacity: 0; }
+.salva .mun-caixa .chip-mun { background: #fff; }
+
+/* ---------- v1.4.14: anexos nas etapas da linha do tempo ---------- */
+.lt-anexos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.lt-anexo {
+  width: 64px; height: 48px; border-radius: 7px; border: 1px solid var(--borda); background: #eef1f5; padding: 0; overflow: hidden;
+  cursor: pointer; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: var(--texto-2);
+  transition: transform .2s var(--mola), box-shadow var(--rapido);
+}
+.lt-anexo:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0, 0, 0, .12); }
+.lt-anexo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.etapa-anexos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.et-anexo {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 3px 4px 3px 4px; border: 1px solid var(--borda-forte);
+  border-radius: 8px; background: #fff; font-size: 12.5px;
+}
+.et-anexo b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 4px; }
+.et-anexo img { width: 34px; height: 26px; object-fit: cover; border-radius: 5px; flex: none; }
+.et-anexo.ja { background: var(--marca-clara); border-color: transparent; color: var(--marca-escura); padding-right: 8px; }
+.et-anexo button { border: 0; background: none; cursor: pointer; font-size: 16px; line-height: 1; padding: 0 5px; border-radius: 99px; color: var(--texto-2); }
+.et-anexo button:hover { background: rgba(0, 0, 0, .08); }
+.etapa-anexos-botoes { display: flex; gap: 8px; align-items: center; }
+.etapa-anexos-botoes .entrada { flex: 1; min-height: 32px; padding: 5px 10px; }
+.dialogo.arrastando { box-shadow: 0 0 0 3px var(--marca), 0 20px 60px rgba(0, 0, 0, .3); }
+.anexo-etapa { font-style: normal; color: var(--marca-escura); font-weight: 600; }
