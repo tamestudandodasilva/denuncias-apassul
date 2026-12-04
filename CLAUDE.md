@@ -5,7 +5,7 @@ Programa de computador (Electron 45, Windows) para registrar e acompanhar
 denúncias de sementes piratas da APASSUL. Tudo em português.
 - Código: este repositório (`tamestudandodasilva/denuncias-apassul`, branch `main`).
 - Versões publicadas: repositório público `tamestudandodasilva/protocolo-denuncias-versoes`.
-- Versão atual: **1.4.15**.
+- Versão atual: **1.4.16**.
 
 ## Como combinamos de trabalhar (IMPORTANTE)
 1. **Sempre que eu pedir algo, faça perguntas antes** para confirmar que entendeu
@@ -181,6 +181,38 @@ Atenção: qualquer push no `main` dispara o workflow. Para enviar algo que não
   salva (ação e denúncia): opções (culturas/órgãos/parceiros) mostram só as
   marcadas + botão "alterar" (`.alternavel.recolhida`); municípios como
   etiquetas sem caixa + "+ adicionar". Ponto de volta: ante10.
+- 1.4.16: **a pessoa desistiu dos blocos da 1.4.15** e tirou da ficha da
+  denúncia as seções "Parceiros fiscalizadores" e "Órgãos fiscalizadores".
+  Os dados (d.orgaos/d.parceiros, muitos vindos da planilha) continuam no
+  banco e na exportação; na ficha viram itens da linha do tempo
+  (`enviosAntigos()` em acoes.js: "Enviada ao órgão" na 1ª data de envio e
+  "Retorno" na data de retorno), montados na hora, não gravados. A ação não
+  cria mais blocos; migração `blocosDasAcoesRetirados` apagou os que a 1.4.15
+  criou sem nada escrito (os com algo escrito ficam, sem `.acoes`) e devolveu
+  as situações que a ação mudou (pelo histórico), com backup
+  "antes-retirar-orgaos-das-acoes". "Operação" foi para 1 · Recebimento;
+  seções renumeradas (3 Observações, 4 Anexos). Lista, filtro "Encaminhada a"
+  e Painel por órgão: envios antigos + órgãos/parceiros das ações
+  (`nomesOrgaos`/`nomesParceiros` em tela.js).
+  **Linha do tempo da denúncia com abas**: "Todas" (conjunta, por data), uma
+  aba por ação (com "abrir") e "Envios anteriores"; lembra a última
+  (localStorage `abaLinhaTempo`). Com um grupo só, sem abas.
+  **Anexos das etapas na denúncia**: cada anexo de etapa da ação aparece nos
+  Anexos de cada denúncia marcada na etapa (`anexosDasAcoesDenuncia()` em
+  acoes.js), o mesmo arquivo (guardado na ação; remover só na ação). Vale
+  para as etapas antigas. Miniatura que falta é feita na hora
+  (`Anexos.miniaturasQueFaltam`).
+  **Culturas numa lista só**: tela "Órgãos e parceiros" virou **"Cadastros"**,
+  com o cartão Culturas (`cadastros.culturas`, itens {id, nome, ativo}).
+  Padrão: as 9 (Soja, Trigo, Forr. Inverno, Forr. Verão, Arroz, Mudas,
+  Viveiros, Tabaco, Feijão); novas ganham id `c-<nome>`. Denúncia guarda
+  `d.culturas[id] = true`; ação guarda nomes (`a.culturas`); renomear troca
+  nas ações. `M.CULTURAS`/`M.CULTURAS_ACAO` seguem o cadastro
+  (`definirCadastros`). Campo "Outras culturas" saiu (denúncia e ação):
+  `absorverOutrasCulturas` (em `completarCadastros`, roda sempre, também após
+  importar) transforma o texto em culturas da lista, com nota no histórico;
+  backup "antes-culturas-na-lista". Planilha com "x" em Outras vira a cultura
+  "Outras".
 
 ## Pendente
 - **Calendário das ações**: vou mandar o calendário e quero isso no

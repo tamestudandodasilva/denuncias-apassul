@@ -737,6 +737,19 @@ const Anexos = (() => {
 
   // Abre o visualizador para uma lista qualquer (ex.: os anexos de uma etapa)
   function abrir(dono, minis, anexoId) { ver({ dono, minis: minis || {} }, anexoId); }
-
-  return { montar, abrir, grupo, tamanho, LIMITE };
+  // miniaturas que ainda não existem (anexo mostrado fora da grade do dono): faz, guarda e avisa
+  const fazendoFora = new Set();
+  async function miniaturasQueFaltam(dono, lista) {
+    for (const x of lista) {
+      if (fazendoFora.has(x.id)) continue;
+      fazendoFora.add(x.id);
+      try {
+        const m = await fazerMiniatura(dono, x);
+        if (!m) continue;
+        chamar('salvarMiniatura', dono.tipo, dono.id, x.id, m).catch(() => {});
+        document.dispatchEvent(new CustomEvent('anexo-miniatura', { detail: { id: x.id, img: m.img } }));
+      } catch { /* fica sem miniatura */ } finally { fazendoFora.delete(x.id); }
+    }
+  }
+  return { montar, abrir, miniaturasQueFaltam, grupo, tamanho, LIMITE };
 })();

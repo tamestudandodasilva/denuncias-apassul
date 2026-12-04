@@ -26,15 +26,22 @@
 
   const FORMAS = ['WhatsApp', 'Pessoalmente', 'Ligação', 'E-mail', 'Site APASSUL', 'Apuração Apassul', 'Informação DRACO', 'Indeterminado'];
 
-  const CULTURAS = [
+  // Culturas: lista única para denúncias (d.culturas[id] = true) e ações (a.culturas = nomes).
+  // O administrador acrescenta outras na tela "Cadastros"; CULTURAS reflete esse cadastro.
+  const CULTURAS_PADRAO = [
     { id: 'soja', nome: 'Soja' },
     { id: 'trigo', nome: 'Trigo' },
     { id: 'forrageiraInverno', nome: 'Forr. Inverno' },
     { id: 'forrageiraVerao', nome: 'Forr. Verão' },
     { id: 'arroz', nome: 'Arroz' },
+    { id: 'mudas', nome: 'Mudas' },
+    { id: 'viveiros', nome: 'Viveiros' },
+    { id: 'tabaco', nome: 'Tabaco' },
+    { id: 'feijao', nome: 'Feijão' },
   ];
+  const CULTURAS = CULTURAS_PADRAO.map((c) => ({ ...c, ativo: true }));
 
-  // Listas iniciais. Depois o administrador mantém as listas na tela "Órgãos e parceiros"
+  // Listas iniciais. Depois o administrador mantém as listas na tela "Cadastros"
   // (ficam no banco, em "cadastros"); ORGAOS e PARCEIROS passam a refletir esse cadastro.
   const ORGAOS_PADRAO = ['MAPA', 'SEAPI', 'DRACO', 'DICRAB', 'CIDASC'];
   const PARCEIROS_PADRAO = ['Abrasem', 'CLB', 'GDM', 'Bayer', 'Biotrigo', 'Croplife'];
@@ -56,7 +63,7 @@
       dataRecebimento: '',
       vinculos: '',
       formaRecebimento: '',
-      culturas: { soja: false, forrageiraInverno: false, forrageiraVerao: false, trigo: false, arroz: false, outras: '' },
+      culturas: {}, // id da cultura (CULTURAS) → true
       status: 'NÃO ENVIADA',
       conferir: false,
       corOriginal: '',
@@ -348,12 +355,64 @@
 
   function cadastrosPadrao() {
     const lista = (tipo, nomes) => nomes.map((n) => ({ ...novoCadastro(n), id: tipo[0] + '-' + chaveNome(n).replace(/[^a-z0-9]+/g, '') }));
-    return { orgaos: lista('orgaos', ORGAOS_PADRAO), parceiros: lista('parceiros', PARCEIROS_PADRAO) };
+    return { orgaos: lista('orgaos', ORGAOS_PADRAO), parceiros: lista('parceiros', PARCEIROS_PADRAO), culturas: culturasPadrao() };
+  }
+  const culturasPadrao = () => CULTURAS_PADRAO.map((c) => ({ ...novoCadastro(c.nome), id: c.id }));
+
+  // "Forrageira de inverno" e "Forr. Inverno" são a mesma cultura
+  const chaveCultura = (s) => chaveNome(s).replace(/[^a-z0-9]+/g, ' ').trim().replace(/^forrageiras?( de)? /, 'forr ');
+  function acharOuCriarCultura(cad, nome) {
+    nome = String(nome).replace(/\s+/g, ' ').trim().replace(/\.$/, '').slice(0, 40);
+    let c = cad.culturas.find((x) => chaveCultura(x.nome) === chaveCultura(nome));
+    if (!c) {
+      const base = 'c-' + (chaveNome(nome).replace(/[^a-z0-9]+/g, '') || 'cultura');
+      let id = base;
+      for (let i = 2; cad.culturas.some((x) => x.id === id); i++) id = base + i;
+      c = { ...novoCadastro(nome.charAt(0).toUpperCase() + nome.slice(1)), id };
+      cad.culturas.push(c);
+    }
+    return c;
+  }
+  const separarCulturas = (t) => String(t || '').split(/\s*(?:[,;\/+|]|\be\b)\s*/i).map((x) => x.trim()).filter((x) => x && !/^[-x*?]$/i.test(x));
+
+  // O campo "Outras culturas" saiu (1.4.16): o texto vira cultura da lista, marcada.
+  function absorverOutrasCulturas(cad, denuncias, acoes) {
+    let n = 0;
+    const agora = new Date().toISOString();
+    const nota = (reg, txt, nomes) => {
+      reg.historico = reg.historico || [];
+      reg.historico.push({ quando: agora, usuario: 'Sistema', texto: `“Outras culturas” (${txt}) passou para a lista de culturas: ${nomes.join(', ')}` });
+    };
+    for (const d of denuncias || []) {
+      if (!d.culturas || typeof d.culturas !== 'object') { d.culturas = {}; n++; continue; }
+      if (!('outras' in d.culturas)) continue;
+      const txt = String(d.culturas.outras || '').trim();
+      delete d.culturas.outras;
+      n++;
+      const cs = separarCulturas(txt).map((x) => acharOuCriarCultura(cad, x));
+      if (!cs.length) continue;
+      cs.forEach((c) => { d.culturas[c.id] = true; });
+      nota(d, txt, cs.map((c) => c.nome));
+    }
+    for (const a of acoes || []) {
+      if (!('culturasOutras' in a)) continue;
+      const txt = String(a.culturasOutras || '').trim();
+      delete a.culturasOutras;
+      n++;
+      const cs = separarCulturas(txt).map((x) => acharOuCriarCultura(cad, x));
+      if (!cs.length) continue;
+      a.culturas = Array.isArray(a.culturas) ? a.culturas : [];
+      cs.forEach((c) => { if (!a.culturas.includes(c.nome)) a.culturas.push(c.nome); });
+      nota(a, txt, cs.map((c) => c.nome));
+    }
+    return n;
   }
 
   // Põe no cadastro os nomes usados nas denúncias que ainda não estão nele. Devolve quantos entraram.
-  function completarCadastros(cad, denuncias) {
+  function completarCadastros(cad, denuncias, acoes) {
     let n = 0;
+    if (!Array.isArray(cad.culturas)) { cad.culturas = culturasPadrao(); n++; }
+    n += absorverOutrasCulturas(cad, denuncias, acoes);
     for (const tipo of Object.keys(CHAVE_BLOCO)) {
       const conhecidos = new Set(cad[tipo].map((x) => chaveNome(x.nome)));
       for (const d of denuncias || []) {
@@ -374,6 +433,10 @@
     if (!cad) return;
     ORGAOS.splice(0, ORGAOS.length, ...cad.orgaos.map((x) => x.nome));
     PARCEIROS.splice(0, PARCEIROS.length, ...cad.parceiros.map((x) => x.nome));
+    if (Array.isArray(cad.culturas)) {
+      CULTURAS.splice(0, CULTURAS.length, ...cad.culturas.map((x) => ({ id: x.id, nome: x.nome, ativo: x.ativo !== false })));
+      CULTURAS_ACAO.splice(0, CULTURAS_ACAO.length, ...CULTURAS.map((x) => x.nome));
+    }
   }
 
   // O bloco "Andamento" saiu da ficha: o que estava nele vai para as Observações gerais.
@@ -404,7 +467,7 @@
     { id: 'CANCELADA', cor: '#ff9a4d', texto: '#4d2200' },
   ];
   const UNIDADES_VOLUME = ['kg', 'sacas', 't'];
-  const CULTURAS_ACAO = ['Soja', 'Trigo', 'Forr. Inverno', 'Forr. Verão', 'Arroz', 'Mudas', 'Viveiros', 'Tabaco', 'Feijão'];
+  const CULTURAS_ACAO = CULTURAS.map((c) => c.nome); // nomes, para as ações (segue o cadastro)
   // Situação de cada denúncia (caso) dentro de uma ação; "status" = a situação da denúncia sugerida ao mudar
   const SITUACAO_CASO = [
     { id: 'AGUARDANDO', cor: '#e6e6e6', texto: '#333333', status: '' },
@@ -434,7 +497,6 @@
       casos: {}, // { idDenuncia: { situacao, nota } } — cada caso anda no seu ritmo
       etapas: [], // [{ id, data, descricao, quem, denuncias: [ids] }] — a linha do tempo
       culturas: [], // nomes de CULTURAS_ACAO
-      culturasOutras: '',
       prazo: '',
       resultado: { volume: '', unidade: 'kg', autuacoes: '', apreensao: '', descricao: '' },
       observacoes: '',
@@ -470,7 +532,7 @@
     STATUS, STATUS_ABERTOS, ETAPAS, FORMAS, CULTURAS, ORGAOS, OPERACOES, PARCEIROS, SITUACAO_ORGAO, RESUMOS_RETORNO,
     novaDenuncia, chaveProtocolo, proximoProtocolo, proximoNumero, lerCoordenadas, soDigitos, checklist,
     lerOrgaos, arrumarOrgaos, novoOrgao, converterOrgaos, separarPorRotulo, novoParceiro, converterParceiros, formatarCPF, formatarCNPJ, cpfValido, cnpjValido, separarDocumentos, moverDocumentos,
-    ORGAOS_PADRAO, PARCEIROS_PADRAO, CAMPOS_CADASTRO, CHAVE_BLOCO, chaveNome, novoCadastro, cadastrosPadrao, completarCadastros, definirCadastros, retirarAndamento,
+    ORGAOS_PADRAO, PARCEIROS_PADRAO, CAMPOS_CADASTRO, CHAVE_BLOCO, chaveNome, novoCadastro, cadastrosPadrao, completarCadastros, definirCadastros, CULTURAS_PADRAO, acharOuCriarCultura, retirarAndamento,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else raiz.Modelo = api;

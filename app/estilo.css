@@ -1141,3 +1141,17 @@ details.acao-sugestoes { display: block; }
 .salva .mun-caixa:not(:focus-within):not(:has(.chip-mun))::before { content: '—'; color: #a3b0aa; padding: 2px; }
 .mun-mais { display: none; }
 .salva .mun-caixa:not(:focus-within) .mun-mais { display: inline-block; }
+
+/* ---------- v1.4.16: abas da linha do tempo da denúncia ---------- */
+.abas-lt .aba-lt { font: inherit; color: inherit; text-align: left; }
+.abas-lt .aba-lt small { color: var(--texto-3); font-weight: 600; }
+.abas-lt .aba-lt.ativa { border-color: var(--marca); background: var(--marca-clara); box-shadow: 0 0 0 3px var(--marca-anel); }
+.aba-abrir { font-size: 11.5px; font-weight: 600; color: var(--marca); padding: 1px 6px; border-radius: 6px; margin-left: 2px; }
+.aba-abrir:hover { background: #fff; text-decoration: underline; }
+.lt-filtrada .lt-qual-acao { display: none; }
+
+/* v1.4.16: anexos das etapas das ações, na ficha da denúncia */
+.anexos-acoes { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--borda); }
+.anexos-acoes-titulo { font-size: 12.5px; font-weight: 600; color: var(--texto-3); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 10px; }
+.anexos-acoes-titulo small { font-weight: 500; margin-left: 4px; }
+.anexo-sem-mini { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--texto-3); letter-spacing: .05em; }

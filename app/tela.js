@@ -44,8 +44,9 @@ const nomeDe = (d) => {
   return n && n !== '*' ? n : (d.denunciado.empresa || '(sem identificação)');
 };
 const culturasDe = (d) => {
-  const l = M.CULTURAS.filter((c) => d.culturas[c.id]).map((c) => c.nome);
-  if (d.culturas.outras) l.push(d.culturas.outras);
+  const cs = d.culturas || {};
+  const l = M.CULTURAS.filter((c) => cs[c.id] === true).map((c) => c.nome);
+  if (cs.outras) l.push(cs.outras); // só antes da migração
   return l;
 };
 // Municípios de uma denúncia: pelo código IBGE quando padronizado; senão pelo texto antigo
@@ -59,7 +60,10 @@ function municipiosDe(d) {
 const municipioPadronizado = (d) => !!(d.denunciado.municipios && d.denunciado.municipios.length);
 const parceirosDe = (d) => (Array.isArray(d.parceiros) ? d.parceiros : []);
 const orgaosDe = (d) => (Array.isArray(d.orgaos) ? d.orgaos : []);
-const nomesOrgaos = (d) => orgaosDe(d).map((x) => x.orgao).filter(Boolean);
+// órgãos/parceiros a que a denúncia foi encaminhada: envios antigos (blocos) + ações em que ela está
+const acoesDe = (d) => (typeof acoes !== 'undefined' && d.id ? acoes.filter((a) => (a.denuncias || []).includes(d.id)) : []);
+const nomesOrgaos = (d) => [...new Set([...orgaosDe(d).map((x) => x.orgao), ...acoesDe(d).flatMap((a) => a.orgaos || [])].filter(Boolean))];
+const nomesParceiros = (d) => [...new Set([...parceirosDe(d).map((x) => x.parceiro), ...acoesDe(d).flatMap((a) => a.parceiros || [])].filter(Boolean))];
 function dataEnvio(d) {
   return [...orgaosDe(d), ...parceirosDe(d)].map((x) => primeiraData(x.datasEnvio)).find(Boolean) || '';
 }
@@ -108,7 +112,7 @@ async function chamar(nome, ...args) {
   return r.valor;
 }
 
-let cadastros = { orgaos: [], parceiros: [] };
+let cadastros = { orgaos: [], parceiros: [], culturas: [] };
 const ativosDe = (tipo) => cadastros[tipo].filter((x) => x.ativo).map((x) => x.nome);
 
 async function carregar() {
@@ -750,8 +754,7 @@ function filtrar() {
     if (filtros.status.size && !filtros.status.has(d.status)) return false;
     if (filtros.ano && String(d.ano) !== filtros.ano) return false;
     if (filtros.cultura) {
-      if (filtros.cultura === 'outras') { if (!d.culturas.outras) return false; }
-      else if (!d.culturas[filtros.cultura]) return false;
+      if (!(d.culturas || {})[filtros.cultura]) return false;
     }
     if (filtros.forma && d.formaRecebimento !== filtros.forma) return false;
     if (filtros.orgao && !nomesOrgaos(d).includes(filtros.orgao)) return false;
@@ -819,9 +822,9 @@ function telaPainel(p) {
   const porAno = contar(denuncias, (d) => d.ano).sort((a, b) => a[0] - b[0]);
   const maxAno = Math.max(1, ...porAno.map((x) => x[1]));
   const porStatus = M.STATUS.map((s) => [s.id, denuncias.filter((d) => d.status === s.id).length]).filter((x) => x[1] > 0);
-  const porCultura = [...M.CULTURAS.map((c) => [c.id, denuncias.filter((d) => d.culturas[c.id]).length]), ['outras', denuncias.filter((d) => d.culturas.outras).length]]
+  const porCultura = M.CULTURAS.map((c) => [c.id, denuncias.filter((d) => (d.culturas || {})[c.id] === true).length])
     .filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
-  const nomeCultura = (id) => (id === 'outras' ? 'Outras' : M.CULTURAS.find((c) => c.id === id).nome);
+  const nomeCultura = (id) => (M.CULTURAS.find((c) => c.id === id) || { nome: id }).nome;
   const porForma = contar(denuncias, (d) => d.formaRecebimento);
   const porOrgao = M.ORGAOS.map((o) => [o, denuncias.filter((d) => nomesOrgaos(d).includes(o)).length]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
   const nomesMun = new Map();
@@ -921,7 +924,7 @@ function telaLista(p) {
     <div class="filtros">
       <div class="busca">${ICONE.busca}<input id="busca" class="entrada" placeholder="Buscar nome, CNPJ, telefone, município, protocolo…  (Ctrl+F)" value="${esc(filtros.busca)}"></div>
       <select class="entrada" id="f-ano"><option value="">Todos os anos</option>${anos.map((a) => opt(a, a, filtros.ano)).join('')}</select>
-      <select class="entrada" id="f-cultura"><option value="">Todas as culturas</option>${M.CULTURAS.map((c) => opt(c.id, c.nome, filtros.cultura)).join('')}${opt('outras', 'Outras', filtros.cultura)}</select>
+      <select class="entrada" id="f-cultura"><option value="">Todas as culturas</option>${M.CULTURAS.map((c) => opt(c.id, c.nome, filtros.cultura)).join('')}</select>
       <select class="entrada" id="f-forma"><option value="">Qualquer forma</option>${formas.map((f) => opt(f, f, filtros.forma)).join('')}</select>
       <select class="entrada" id="f-orgao"><option value="">Qualquer órgão</option>${M.ORGAOS.map((o) => opt(o, o, filtros.orgao)).join('')}</select>
       <select class="entrada" id="f-municipio"><option value="">Todos os municípios</option>${muns.map(([k, n]) => opt(k, n, filtros.municipio)).join('')}</select>
@@ -1003,7 +1006,7 @@ function desenharTabela() {
       <td class="quebra"><b>${esc(nomeDe(d))}</b>${d.denunciado.empresa && d.denunciado.empresa !== nomeDe(d) ? `<div class="fraco quebra">${esc(d.denunciado.empresa)}</div>` : ''}</td>
       <td>${esc(d.denunciado.municipio)}${d.denunciado.localidade ? `<div class="fraco">${esc(d.denunciado.localidade)}</div>` : ''}${d.denunciado.municipio && !municipioPadronizado(d) ? '<div><span class="marcador aviso" title="Não está na lista oficial. Use a tela Padronizar.">sem padrão</span></div>' : ''}</td>
       <td>${cult.map((c) => `<span class="marcador">${esc(c)}</span>`).join(' ')}</td>
-      <td class="quebra">${esc(nomesOrgaos(d).join(', '))}${d.operacao ? `<div class="fraco quebra">${esc(d.operacao)}</div>` : ''}${parceirosDe(d).length ? `<div class="fraco quebra">Parceiros: ${esc(parceirosDe(d).map((x) => x.parceiro || '?').join(', '))}</div>` : ''}</td>
+      <td class="quebra">${esc(nomesOrgaos(d).join(', '))}${d.operacao ? `<div class="fraco quebra">${esc(d.operacao)}</div>` : ''}${nomesParceiros(d).length ? `<div class="fraco quebra">Parceiros: ${esc(nomesParceiros(d).join(', '))}</div>` : ''}</td>
     </tr>`;
   }).join('') || `<tr><td colspan="${COLUNAS_LISTA.length}"><div class="vazio">Nenhuma denúncia encontrada com esses filtros.</div></td></tr>`;
   $('#rodape-tabela').innerHTML = `${lista.length} de ${denuncias.length} denúncias${ajuda('Clique no cabeçalho de uma coluna para ordenar. Ctrl+clique nas situações para combinar várias. A marca “Ação” mostra que a denúncia faz parte de uma ação (roxo: investigação privada; azul: órgão público).')}`;
@@ -1035,7 +1038,6 @@ function fontesSugestoes() {
   const curtos = (l) => l.filter((x) => x && String(x).length < 60);
   return {
     formas: fonteDeValores([...M.FORMAS, ...denuncias.map((x) => x.formaRecebimento)]),
-    outras: fonteDeValores(denuncias.map((x) => x.culturas.outras).filter((x) => x && x !== 'Outras')),
     empresas: fonteDeValores(denuncias.map((x) => x.denunciado.empresa)),
     resumos: fonteDeValores([...M.RESUMOS_RETORNO, ...denuncias.flatMap((x) => [...orgaosDe(x), ...parceirosDe(x)].map((y) => y.resumo))]),
     operacoes: fonteDeValores([...M.OPERACOES, ...denuncias.flatMap((x) => String(x.operacao || '').split('|'))]),
@@ -1139,11 +1141,11 @@ function telaFicha(p, existente) {
         ${campo('Código do denunciante', 'codigoDenunciante', { ph: '6 - V' })}
         ${campo('Vínculo com denúncias anteriores', 'vinculos', { classe: 'ocupa2', ph: '032/20 | 040/20', ajuda: 'Protocolos de denúncias anteriores ligadas a esta, separados por | (ex.: 032/20 | 040/20). Ao lado aparece um botão para abrir cada uma.' })}
         <div class="campo" id="vinculos-links" style="justify-content:flex-end"></div>
-        <div class="campo ocupa-tudo"><span>Culturas envolvidas</span><div class="alternavel">
-          ${M.CULTURAS.map((c) => `<label><input type="checkbox" data-c="culturas.${c.id}" ${d.culturas[c.id] ? 'checked' : ''}>${c.nome}</label>`).join('')}
+        <div class="campo ocupa-tudo"><span>Culturas envolvidas${ehAdmin() ? ' <a href="#" class="ir-cadastros link-lista" title="Acrescentar culturas à lista">editar lista</a>' : ''}</span><div class="alternavel">
+          ${M.CULTURAS.filter((c) => c.ativo !== false || d.culturas[c.id]).map((c) => `<label><input type="checkbox" data-c="culturas.${esc(c.id)}" ${d.culturas[c.id] ? 'checked' : ''}>${esc(c.nome)}</label>`).join('')}
         </div></div>
-        ${campo('Outras culturas', 'culturas.outras', { sugestoes: 'outras', ph: 'Tabaco, Feijão' })}
         ${campo('Espécie / cultivar / preço por kg', 'cultivar', { classe: 'ocupa2' })}
+        ${campo('Operação', 'operacao', { sugestoes: 'operacoes', ph: 'Semente Segura III' })}
       </div></section>
 
       <section class="cartao"><h3>2 · Denunciado</h3><div class="corpo grade g3">
@@ -1161,22 +1163,11 @@ function telaFicha(p, existente) {
         <label class="campo"><span>Rede social / links</span><textarea data-c="denunciado.redeSocial" rows="2">${esc(d.denunciado.redeSocial)}</textarea><span class="dica" id="links-rede"></span></label>
       </div></section>
 
-      <section class="cartao"><h3>3 · Parceiros fiscalizadores ${ehAdmin() ? '<small><a href="#" class="ir-cadastros">editar lista</a></small>' : ''}</h3><div class="corpo">
-        <div id="lista-parceiros" class="lista-blocos"></div>
-        <button class="btn" type="button" id="btn-add-parceiros">${ICONE.mais}Adicionar parceiro</button>
-      </div></section>
-
-      <section class="cartao"><h3>4 · Órgãos fiscalizadores ${ehAdmin() ? '<small><a href="#" class="ir-cadastros">editar lista</a></small>' : ''}</h3><div class="corpo">
-        <div class="grade g3" style="margin-bottom:14px">${campo('Operação', 'operacao', { sugestoes: 'operacoes', ph: 'Semente Segura III' })}</div>
-        <div id="lista-orgaos" class="lista-blocos"></div>
-        <button class="btn" type="button" id="btn-add-orgaos">${ICONE.mais}Adicionar órgão</button>
-      </div></section>
-
-      <section class="cartao"><h3>5 · Observações gerais</h3><div class="corpo">
+      <section class="cartao"><h3>3 · Observações gerais</h3><div class="corpo">
         ${campo('', 'observacoes', { tipo: 'textarea', linhas: 5 })}
       </div></section>
 
-      <section class="cartao"><h3>6 · Anexos <small id="n-anexos-den">${(d.anexos || []).length || ''}</small></h3><div class="corpo" id="anexos-den">${nova ? '<div class="vazio pequeno">Disponível depois de salvar a denúncia.</div>' : ''}</div></section>
+      <section class="cartao"><h3>4 · Anexos <small id="n-anexos-den">${(d.anexos || []).length || ''}</small></h3><div class="corpo"><div id="anexos-den">${nova ? '<div class="vazio pequeno">Disponível depois de salvar a denúncia.</div>' : ''}</div>${nova ? '' : anexosDasAcoesDenuncia(d)}</div></section>
 
       ${nova ? '' : secaoLinhaTempoDenuncia(d)}
 
@@ -1271,6 +1262,7 @@ function telaFicha(p, existente) {
   if (!Array.isArray(ficha.d.parceiros)) ficha.d.parceiros = M.converterParceiros(ficha.d.parceiros);
   if (!Array.isArray(ficha.d.orgaos)) { Object.assign(ficha.d, M.converterOrgaos(ficha.d.orgao)); delete ficha.d.orgao; }
   for (const lista of Object.keys(TIPOS_BLOCO)) {
+    if (!$('#btn-add-' + lista)) continue; // seções de órgãos/parceiros saíram da ficha (1.4.16)
     $('#btn-add-' + lista).addEventListener('click', () => {
       const t = TIPOS_BLOCO[lista];
       const usados = new Set(ficha.d[lista].map((x) => x[t.chave]));
@@ -1685,12 +1677,15 @@ function senhaProvisoria() {
 //  ÓRGÃOS E PARCEIROS (cadastro: nomes, contatos e tudo mais)
 // =====================================================================
 const INFO_CADASTRO = {
-  orgaos: { titulo: 'Órgãos fiscalizadores', um: 'órgão', Um: 'Órgão', ex: 'Ex.: MAPA', exCompleto: 'Ex.: Ministério da Agricultura e Pecuária' },
-  parceiros: { titulo: 'Parceiros fiscalizadores', um: 'parceiro', Um: 'Parceiro', ex: 'Ex.: Abrasem', exCompleto: 'Nome completo da empresa ou entidade' },
+  orgaos: { titulo: 'Órgãos fiscalizadores', um: 'órgão', Um: 'Órgão', novo: 'Novo órgão', nenhum: 'Nenhum órgão cadastrado.', feito: 'Órgão cadastrado.', ex: 'Ex.: MAPA', exCompleto: 'Ex.: Ministério da Agricultura e Pecuária' },
+  parceiros: { titulo: 'Parceiros fiscalizadores', um: 'parceiro', Um: 'Parceiro', novo: 'Novo parceiro', nenhum: 'Nenhum parceiro cadastrado.', feito: 'Parceiro cadastrado.', ex: 'Ex.: Abrasem', exCompleto: 'Nome completo da empresa ou entidade' },
+  culturas: { titulo: 'Culturas', um: 'cultura', Um: 'Cultura', novo: 'Nova cultura', nenhum: 'Nenhuma cultura cadastrada.', feito: 'Cultura cadastrada.', ex: 'Ex.: Milho', so: true },
 };
-const usosCadastro = (tipo, nome) => {
+// em quantas denúncias o item aparece (órgão/parceiro: pelo nome nos blocos; cultura: pelo id)
+const usosCadastro = (tipo, x) => {
+  if (tipo === 'culturas') return denuncias.filter((d) => (d.culturas || {})[x.id] === true).length;
   const chave = M.CHAVE_BLOCO[tipo];
-  return denuncias.filter((d) => (Array.isArray(d[tipo]) ? d[tipo] : []).some((x) => x[chave] === nome)).length;
+  return denuncias.filter((d) => (Array.isArray(d[tipo]) ? d[tipo] : []).some((y) => y[chave] === x.nome)).length;
 };
 const linkSeguro = (url) => {
   const u = String(url || '').trim();
@@ -1705,7 +1700,7 @@ function telaCadastros(p) {
     const itens = cadastros[tipo].slice().sort((a, b) => (b.ativo - a.ativo) || a.nome.localeCompare(b.nome, 'pt-BR'));
     return `<section class="cartao c6"><h3>${info.titulo} <small>${itens.filter((x) => x.ativo).length} ativo(s)</small></h3><div class="corpo">
       ${itens.length ? `<ul class="lista-cadastro">${itens.map((x) => {
-        const usos = usosCadastro(tipo, x.nome);
+        const usos = usosCadastro(tipo, x);
         const contato = [x.contato, x.telefone, x.email].filter(Boolean).map(esc).join(' · ');
         return `<li data-tipo="${tipo}" data-id="${esc(x.id)}" class="${x.ativo ? '' : 'inativo'}">
           <div class="cad-texto">
@@ -1722,14 +1717,14 @@ function telaCadastros(p) {
             ${usos ? '' : '<button class="btn pequeno perigo cad-excluir">Excluir</button>'}
           </div>` : ''}
         </li>`;
-      }).join('')}</ul>` : `<div class="vazio">Nenhum ${info.um} cadastrado.</div>`}
-      ${admin ? `<button class="btn primario cad-novo" data-tipo="${tipo}" style="margin-top:12px">${ICONE.mais}Novo ${info.um}</button>` : ''}
+      }).join('')}</ul>` : `<div class="vazio">${info.nenhum}</div>`}
+      ${admin ? `<button class="btn primario cad-novo" data-tipo="${tipo}" style="margin-top:12px">${ICONE.mais}${info.novo}</button>` : ''}
     </div></section>`;
   };
-  p.innerHTML = cabecalho('Órgãos e parceiros' + ajuda(admin
-    ? 'Os nomes cadastrados aqui aparecem para escolher na ficha da denúncia. Desativado: some da lista para novas denúncias, mas continua nas antigas.'
-    : 'Contatos dos órgãos e parceiros fiscalizadores. Somente o administrador altera estas listas.'), '') + `
-  <div class="conteudo"><div class="painel-grade">${cartao('orgaos')}${cartao('parceiros')}</div></div>`;
+  p.innerHTML = cabecalho('Cadastros' + ajuda(admin
+    ? 'Os nomes cadastrados aqui aparecem para escolher nas fichas das denúncias e das ações. Desativado: some da lista para as novas, mas continua nas antigas.'
+    : 'Órgãos, parceiros e culturas. Somente o administrador altera estas listas.'), '') + `
+  <div class="conteudo"><div class="painel-grade">${cartao('orgaos')}${cartao('parceiros')}${cartao('culturas')}</div></div>`;
 
   const depois = async (cad, msg) => {
     cadastros = cad;
@@ -1751,28 +1746,31 @@ function telaCadastros(p) {
   $$('.cad-ativo', p).forEach((b) => b.addEventListener('click', async () => {
     const { tipo, item } = achar(b);
     const info = INFO_CADASTRO[tipo];
-    if (item.ativo && !(await confirmar(`Desativar ${item.nome}?`, `Deixa de aparecer na lista ao adicionar um ${info.um} na ficha. As denúncias que já têm ${item.nome} não mudam. Dá para reativar depois.`, 'Desativar', true))) return;
-    try { await depois(await chamar('salvarCadastro', tipo, { ...item, ativo: !item.ativo }), item.ativo ? `${item.nome} desativado.` : `${item.nome} reativado.`); } catch (err) { avisar(err.message, true); }
+    if (item.ativo && !(await confirmar(`Desativar ${item.nome}?`, `Deixa de aparecer na lista ao escolher ${tipo === 'culturas' ? 'as culturas' : `um ${info.um}`} na ficha. As fichas que já têm ${item.nome} não mudam. Dá para reativar depois.`, 'Desativar', true))) return;
+    const a = tipo === 'culturas' ? 'a' : 'o';
+    try { await depois(await chamar('salvarCadastro', tipo, { ...item, ativo: !item.ativo }), item.ativo ? `${item.nome} desativad${a}.` : `${item.nome} reativad${a}.`); } catch (err) { avisar(err.message, true); }
   }));
   $$('.cad-excluir', p).forEach((b) => b.addEventListener('click', async () => {
     const { tipo, item } = achar(b);
-    if (!(await confirmar(`Excluir ${item.nome}?`, 'Ele não aparece em nenhuma denúncia. Os dados de contato cadastrados serão apagados.', 'Excluir', true))) return;
-    try { await depois(await chamar('excluirCadastro', tipo, item.id), `${item.nome} excluído.`); } catch (err) { avisar(err.message, true); }
+    if (!(await confirmar(`Excluir ${item.nome}?`, tipo === 'culturas' ? 'Ela não aparece em nenhuma denúncia.' : 'Ele não aparece em nenhuma denúncia. Os dados de contato cadastrados serão apagados.', 'Excluir', true))) return;
+    try { await depois(await chamar('excluirCadastro', tipo, item.id), `${item.nome} ${tipo === 'culturas' ? 'excluída' : 'excluído'}.`); } catch (err) { avisar(err.message, true); }
   }));
 }
 
 async function editarCadastro(tipo, item, depois) {
   const info = INFO_CADASTRO[tipo];
   const x = item || M.novoCadastro('');
-  const usos = item ? usosCadastro(tipo, item.nome) : 0;
+  const usos = item ? usosCadastro(tipo, item) : 0;
   const c = (rotulo, nome, extra = {}) => extra.area
     ? `<label class="campo ${extra.classe || ''}"><span>${rotulo}</span><textarea name="${nome}" rows="2" class="entrada">${esc(x[nome])}</textarea>${extra.dica ? `<span class="dica">${extra.dica}</span>` : ''}</label>`
     : `<label class="campo ${extra.classe || ''}"><span>${rotulo}</span><input name="${nome}" class="entrada" value="${esc(x[nome])}" ${extra.attrs || ''} placeholder="${esc(extra.ph || '')}">${extra.dica ? `<span class="dica">${extra.dica}</span>` : ''}</label>`;
   let salvo = null;
   const r = await dialogo({
-    titulo: item ? `Editar ${item.nome}` : `Novo ${info.um}`,
-    largura: 640,
-    html: `<div class="grade g2">
+    titulo: item ? `Editar ${item.nome}` : info.novo,
+    largura: info.so ? 420 : 640,
+    html: info.so ? `<div class="grade">
+      ${c('Nome', 'nome', { ph: info.ex, attrs: 'maxlength="40"', dica: usos ? `Se mudar, o nome muda nas ${usos} denúncia(s) e nas ações que têm ${esc(item.nome)}.` : '' })}
+    </div>` : `<div class="grade g2">
       ${c('Nome (como aparece na ficha)', 'nome', { ph: info.ex, attrs: 'maxlength="40"', dica: usos ? `Se mudar, o nome é trocado nas ${usos} denúncia(s) que usam ${esc(item.nome)}.` : '' })}
       ${c('Nome completo', 'nomeCompleto', { ph: info.exCompleto })}
       ${c('Pessoa de contato', 'contato')}
@@ -1787,7 +1785,7 @@ async function editarCadastro(tipo, item, depois) {
       try { salvo = await chamar('salvarCadastro', tipo, { ...x, ...campos, id: x.id }); return ''; } catch (err) { return err.message; }
     },
   });
-  if (r.valor && salvo) await depois(salvo, item ? 'Cadastro atualizado.' : `${info.Um} cadastrado.`);
+  if (r.valor && salvo) await depois(salvo, item ? 'Cadastro atualizado.' : info.feito);
 }
 
 async function telaUsuarios(p) {

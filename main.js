@@ -132,64 +132,13 @@ const novoIdUsuario = () => 'u' + crypto.randomBytes(6).toString('hex');
 const publico = (u) => ({ id: u.id, login: u.login, nome: u.nome, perfil: u.perfil, trocarSenha: !!u.trocarSenha });
 
 // Ajustes de dados que cada versão nova precisa (rodam uma vez por banco)
-// ---------- Órgãos e parceiros da ação na ficha da denúncia ----------
-// Cada órgão/parceiro da ação vira um bloco nas seções "Órgãos fiscalizadores" e
-// "Parceiros fiscalizadores" de cada denúncia da ação. Bloco criado assim guarda
-// .acoes (ids das ações que o criaram); se a denúncia já tinha o bloco, usa o dela.
-// A situação no órgão acompanha a situação do caso na ação.
-const SIT_DO_BLOCO = { 'FISCALIZADA': 'FISCALIZADA', 'NÃO FISCALIZADA': 'NÃO FISCALIZADA', 'ENVIADA AO ÓRGÃO': 'AGUARDANDO FISCALIZAÇÃO', 'EM INVESTIGAÇÃO': 'AGUARDANDO FISCALIZAÇÃO' };
+// ---------- Blocos de órgãos/parceiros que a 1.4.15 pôs na ficha (com .acoes) ----------
 const LISTAS_BLOCO = [
   { lista: 'orgaos', chave: 'orgao', novo: (n) => Modelo.novoOrgao(n), um: 'órgãos fiscalizadores' },
   { lista: 'parceiros', chave: 'parceiro', novo: (n) => Modelo.novoParceiro(n), um: 'parceiros fiscalizadores' },
 ];
 // Bloco que ninguém preencheu à mão (a situação é preenchida pela ação)
 const blocoIntocado = (x, chave) => Object.entries(x).every(([k, v]) => k === chave || k === 'situacao' || k === 'acoes' || !v);
-
-function sincronizarBlocos(d, reg, antes, anotar) {
-  const rot = `Ação ${reg.codigo}`;
-  if (!Array.isArray(d.parceiros)) d.parceiros = Modelo.converterParceiros(d.parceiros);
-  if (!Array.isArray(d.orgaos)) { Object.assign(d, Modelo.converterOrgaos(d.orgao)); delete d.orgao; }
-  const naAcao = (reg.denuncias || []).includes(d.id);
-  const estavaAntes = !!(antes && (antes.denuncias || []).includes(d.id));
-  const caso = naAcao ? (reg.casos[d.id] || {}).situacao : '';
-  const era = estavaAntes && antes.casos && antes.casos[d.id] ? antes.casos[d.id].situacao : null;
-  const sit = SIT_DO_BLOCO[caso] || '';
-  for (const t of LISTAS_BLOCO) {
-    const nomes = naAcao ? (reg[t.lista] || []) : [];
-    for (const nome of nomes) {
-      let x = d[t.lista].find((y) => y[t.chave] === nome);
-      const eraNoBloco = !!(antes && estavaAntes && (antes[t.lista] || []).includes(nome));
-      if (!x) {
-        x = t.novo(nome);
-        x.acoes = [reg.id];
-        x.situacao = sit;
-        d[t.lista].push(x);
-        anotar(d.id, `${nome} incluído nos ${t.um} (pela ${rot})${sit ? `, situação ${sit}` : ''}`);
-        continue;
-      }
-      if (Array.isArray(x.acoes) && !x.acoes.includes(reg.id)) x.acoes.push(reg.id);
-      // situação acompanha: quando o caso muda na ação, ou ao entrar na ação com o bloco sem situação
-      const mudouCaso = era !== null && era !== caso;
-      if (sit && x.situacao !== sit && (mudouCaso || ((!eraNoBloco || !estavaAntes) && !x.situacao))) {
-        const velha = x.situacao;
-        x.situacao = sit;
-        anotar(d.id, `${nome}: situação ${velha || '(vazia)'} → ${sit} (pela ${rot})`);
-      }
-    }
-    // saiu da ação, ou o órgão/parceiro saiu da ação
-    for (const x of d[t.lista].slice()) {
-      if (!Array.isArray(x.acoes) || !x.acoes.includes(reg.id) || nomes.includes(x[t.chave])) continue;
-      x.acoes = x.acoes.filter((id) => id !== reg.id);
-      if (!x.acoes.length && blocoIntocado(x, t.chave)) {
-        d[t.lista].splice(d[t.lista].indexOf(x), 1);
-        anotar(d.id, `${x[t.chave]} retirado dos ${t.um} (saiu da ${rot})`);
-      } else if (!x.acoes.length) {
-        delete x.acoes; // tem coisa escrita à mão: fica como bloco da denúncia
-        anotar(d.id, `${x[t.chave]} continua nos ${t.um} (tem dados preenchidos), mas saiu da ${rot}`);
-      }
-    }
-  }
-}
 
 function migrarDados(b) {
   b.migracoes = b.migracoes || {};
@@ -247,21 +196,37 @@ function migrarDados(b) {
     b.migracoes.orgaosBlocos = true;
     mudou = true;
   }
-  // 1.4.15: órgãos e parceiros das ações já cadastradas entram na ficha das denúncias
-  if (!b.migracoes.blocosDasAcoes && Array.isArray(b.acoes)) {
+  // 1.4.15 punha os órgãos/parceiros das ações na ficha; a 1.4.16 desfez (ver abaixo)
+  if (!b.migracoes.blocosDasAcoes) { b.migracoes.blocosDasAcoes = true; mudou = true; }
+  // 1.4.16: as seções de órgãos/parceiros saíram da ficha. Apaga os blocos que a 1.4.15
+  // criou e ninguém preencheu, e devolve as situações que a ação tinha mudado.
+  if (!b.migracoes.blocosDasAcoesRetirados) {
     const agora = new Date().toISOString();
-    for (const a of b.acoes) {
-      for (const id of a.denuncias || []) {
-        const d = (b.denuncias || []).find((x) => x.id === id);
-        if (!d) continue;
-        sincronizarBlocos(d, a, null, (_, txt) => {
-          d.historico = d.historico || [];
-          d.historico.push({ quando: agora, usuario: 'Sistema', texto: txt });
-          d.atualizadoEm = agora;
-        });
+    for (const d of b.denuncias || []) {
+      const notas = [];
+      for (const t of LISTAS_BLOCO) {
+        if (!Array.isArray(d[t.lista])) continue;
+        for (const x of d[t.lista].slice()) {
+          if (!Array.isArray(x.acoes)) continue;
+          if (blocoIntocado(x, t.chave)) { d[t.lista].splice(d[t.lista].indexOf(x), 1); notas.push(`${x[t.chave]} retirado dos ${t.um} (tinha sido posto pela ação)`); } else delete x.acoes;
+        }
+      }
+      // "MAPA: situação (vazia) → FISCALIZADA (pela Ação 002/26)": volta, do mais novo para o mais velho
+      for (const h of (d.historico || []).slice().reverse()) {
+        const m = String(h.texto || '').match(/^(.+?): situação (.+?) → (.+?) \(pela Ação [^)]*\)$/);
+        if (!m) continue;
+        const x = [...(Array.isArray(d.orgaos) ? d.orgaos : []), ...(Array.isArray(d.parceiros) ? d.parceiros : [])].find((y) => (y.orgao || y.parceiro) === m[1]);
+        if (!x || x.situacao !== m[3]) continue;
+        x.situacao = m[2] === '(vazia)' ? '' : m[2];
+        notas.push(`${m[1]}: situação volta a ${m[2]} (tinha sido mudada pela ação)`);
+      }
+      if (notas.length) {
+        d.historico = d.historico || [];
+        for (const n of notas) d.historico.push({ quando: agora, usuario: 'Sistema', texto: n });
+        d.atualizadoEm = agora;
       }
     }
-    b.migracoes.blocosDasAcoes = true;
+    b.migracoes.blocosDasAcoesRetirados = true;
     mudou = true;
   }
   if (!b.migracoes.andamentoRetirado) {
@@ -289,13 +254,13 @@ function migrarDados(b) {
     b.acoes = [];
     mudou = true;
   }
-  if (Modelo.completarCadastros(b.cadastros, b.denuncias)) mudou = true;
+  if (Modelo.completarCadastros(b.cadastros, b.denuncias, b.acoes)) mudou = true;
   Modelo.definirCadastros(b.cadastros);
   return mudou;
 }
 
 function bancoNovo() {
-  return { versao: 2, criadoEm: new Date().toISOString(), denuncias: [], acoes: [], usuarios: [], migracoes: { cpfSeparado: true, orgaos: true, parceirosLista: true, orgaosBlocos: true, andamentoRetirado: true, blocosDasAcoes: true }, cadastros: Modelo.cadastrosPadrao() };
+  return { versao: 2, criadoEm: new Date().toISOString(), denuncias: [], acoes: [], usuarios: [], migracoes: { cpfSeparado: true, orgaos: true, parceirosLista: true, orgaosBlocos: true, andamentoRetirado: true, blocosDasAcoes: true, blocosDasAcoesRetirados: true }, cadastros: Modelo.cadastrosPadrao() };
 }
 
 function iniciarSessao(u) {
@@ -351,7 +316,8 @@ ipcMain.handle('entrar', resposta((login, senha) => {
   const u = (banco.banco.usuarios || []).find((x) => x.login === normalizarLogin(login));
   if (!u || !u.ativo) { banco.fechar(); throw Object.assign(new Error('Usuário ou senha incorretos.'), { codigo: 'SENHA' }); }
   const b0 = banco.banco;
-  if (!(b0.migracoes || {}).blocosDasAcoes && (b0.acoes || []).length) banco.backup('antes-orgaos-das-acoes');
+  if (!(b0.migracoes || {}).blocosDasAcoesRetirados && (b0.acoes || []).length) banco.backup('antes-retirar-orgaos-das-acoes');
+  if (!(b0.cadastros && Array.isArray(b0.cadastros.culturas))) banco.backup('antes-culturas-na-lista');
   if (migrarDados(banco.banco)) banco.gravar();
   return iniciarSessao(u);
 }));
@@ -503,7 +469,7 @@ ipcMain.handle('salvar', resposta((d) => {
 }));
 
 // ---------- cadastro de órgãos e parceiros ----------
-const TIPOS_CADASTRO = { orgaos: 'órgão', parceiros: 'parceiro' };
+const TIPOS_CADASTRO = { orgaos: 'órgão', parceiros: 'parceiro', culturas: 'cultura' };
 
 function cadastrosAbertos() {
   const b = banco.banco;
@@ -527,11 +493,11 @@ ipcMain.handle('salvarCadastro', resposta((tipo, item) => {
   const lista = cad[tipo];
   const um = TIPOS_CADASTRO[tipo];
   const nome = String(item.nome || '').replace(/\s+/g, ' ').trim();
-  if (!nome) throw new Error(`Informe o nome do ${um}.`);
+  if (!nome) throw new Error(tipo === 'culturas' ? 'Informe o nome da cultura.' : `Informe o nome do ${um}.`);
   if (nome.length > 40) throw new Error('Use um nome curto (até 40 letras). O nome completo vai no campo próprio.');
   if (/[|:]/.test(nome)) throw new Error('O nome não pode ter os sinais | ou :');
   const repetido = lista.find((x) => x.id !== item.id && Modelo.chaveNome(x.nome) === Modelo.chaveNome(nome));
-  if (repetido) throw new Error(`Já existe o ${um} “${repetido.nome}”.`);
+  if (repetido) throw new Error(tipo === 'culturas' ? `Já existe a cultura “${repetido.nome}”.` : `Já existe o ${um} “${repetido.nome}”.`);
   const limpo = {};
   for (const k of Modelo.CAMPOS_CADASTRO) limpo[k] = String(item[k] || '').trim().slice(0, 2000);
   limpo.nome = nome;
@@ -540,7 +506,15 @@ ipcMain.handle('salvarCadastro', resposta((tipo, item) => {
   if (item.id) {
     reg = lista.find((x) => x.id === item.id);
     if (!reg) throw new Error(`${um} não encontrado.`);
-    if (reg.nome !== nome) {
+    if (reg.nome !== nome && tipo === 'culturas') {
+      // cultura: a denúncia guarda o id (nada muda nela); a ação guarda o nome
+      banco.backup('antes-renomear');
+      for (const a of acoesAbertas()) {
+        if (!(a.culturas || []).includes(reg.nome)) continue;
+        a.culturas = a.culturas.map((x) => (x === reg.nome ? nome : x));
+        registrarNaAcao(a, `Cultura renomeada no cadastro: “${reg.nome}” → “${nome}”`);
+      }
+    } else if (reg.nome !== nome) {
       // renomear: troca o nome em todas as denúncias que o usam
       banco.backup('antes-renomear');
       const chave = Modelo.CHAVE_BLOCO[tipo];
@@ -579,7 +553,10 @@ ipcMain.handle('excluirCadastro', resposta((tipo, id) => {
   if (i < 0) throw new Error('Não encontrado.');
   const nome = cad[tipo][i].nome;
   const chave = Modelo.CHAVE_BLOCO[tipo];
-  const usos = banco.banco.denuncias.filter((d) => (d[tipo] || []).some((x) => x[chave] === nome)).length;
+  const idCad = cad[tipo][i].id;
+  const usos = tipo === 'culturas'
+    ? banco.banco.denuncias.filter((d) => d.culturas && d.culturas[idCad] === true).length
+    : banco.banco.denuncias.filter((d) => (d[tipo] || []).some((x) => x[chave] === nome)).length;
   const usosAcoes = acoesAbertas().filter((a) => (a[tipo] || []).includes(nome)).length;
   if (usosAcoes && !usos) throw new Error(`“${nome}” aparece em ${usosAcoes} ação(ões) e não pode ser excluído. Use “Desativar”.`);
   if (usos) throw new Error(`“${nome}” aparece em ${usos} denúncia(s) e não pode ser excluído. Use “Desativar”: ele some da lista para novas denúncias e continua nas antigas.`);
@@ -612,7 +589,7 @@ app.on('will-quit', limparAbertos);
 const ROTULOS_ACAO = {
   titulo: 'Nome', tipo: 'Tipo', orgaos: 'Órgãos', parceiros: 'Parceiros', data: 'Data', dataFim: 'Data de término',
   municipios: 'Municípios', localidade: 'Localidade', denuncias: 'Denúncias atendidas', resultado: 'Resultado', observacoes: 'Observações',
-  culturas: 'Culturas', culturasOutras: 'Outras culturas', prazo: 'Prazo', casos: 'Situação dos casos', etapas: 'Linha do tempo',
+  culturas: 'Culturas', prazo: 'Prazo', casos: 'Situação dos casos', etapas: 'Linha do tempo',
 };
 const texto = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
 const dataOk = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
@@ -651,7 +628,6 @@ function limparAcao(a) {
   })).filter((e) => e.descricao).sort((x, y) => (x.data || '9999').localeCompare(y.data || '9999'));
   return {
     culturas: nomes(a.culturas, Modelo.CULTURAS_ACAO),
-    culturasOutras: texto(a.culturasOutras, 120),
     prazo: dataOk(a.prazo),
     casos,
     etapas,
@@ -720,11 +696,6 @@ function refletirNasDenuncias(antes, reg, mudarSituacao, agora) {
       if (ja.has(id)) continue;
       anotar(id, `${rot} · etapa de ${dataBRm(e.data)}: ${e.descricao}${e.quem ? ` (${e.quem})` : ''}`);
     }
-  }
-  // órgãos e parceiros da ação na ficha de cada denúncia (as que estão e as que saíram)
-  for (const id of new Set([...antesDens, ...agoraDens])) {
-    const d = banco.banco.denuncias.find((x) => x.id === id);
-    if (d) sincronizarBlocos(d, reg, antes, anotar);
   }
   for (const [id, status] of Object.entries(mudarSituacao || {})) {
     if (!agoraDens.has(id) || !Modelo.STATUS.some((s) => s.id === status)) continue;
@@ -1359,7 +1330,11 @@ ipcMain.handle('restaurarBackup', resposta((arquivo, credenciais) => {
   b.padronizacao = copia.padronizacao || { ignorados: [] };
   if (copiaTemAcoes) { b.acoes = copia.acoes; b.acoesExcluidas = copia.acoesExcluidas || []; } // cópias antigas (antes da 1.4) não têm ações: as atuais ficam
   b.restauradoEm = { quando: new Date().toISOString(), arquivo: path.basename(arquivo), por: quem() };
-  Modelo.completarCadastros(cadastrosAbertos(), b.denuncias); // a lista atual continua; nomes da cópia entram nela
+  // a lista atual continua; nomes da cópia entram nela (culturas da cópia, pelo id)
+  const cadAtual = cadastrosAbertos();
+  if (!Array.isArray(cadAtual.culturas)) cadAtual.culturas = [];
+  for (const c of (copia.cadastros && copia.cadastros.culturas) || []) if (!cadAtual.culturas.some((x) => x.id === c.id)) cadAtual.culturas.push(c);
+  Modelo.completarCadastros(cadAtual, b.denuncias, b.acoes);
   Modelo.definirCadastros(b.cadastros);
   banco.gravar();
   return { total: b.denuncias.length };

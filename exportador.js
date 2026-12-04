@@ -34,7 +34,6 @@ async function exportarExcel(denuncias, destino) {
     ['Vínculo denúncias anteriores', 16, (d) => d.vinculos],
     ['Forma de recebimento', 16, (d) => d.formaRecebimento],
     ...CULTURAS.map((c) => [c.nome, 8, (d) => (d.culturas[c.id] ? 'x' : '')]),
-    ['Outras', 12, (d) => d.culturas.outras],
     ['Parceiros fiscalizadores', 22, (d) => parceirosDe(d).map((x) => x.parceiro || '(sem nome)').join(' | ')],
     ['Protocolo parceiro', 18, (d) => porParceiro(d, 'protocolo')],
     ['Datas de envio (parceiros)', 18, (d) => porParceiro(d, 'datasEnvio')],
